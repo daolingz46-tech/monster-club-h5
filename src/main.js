@@ -1,0 +1,55 @@
+import { createApp } from 'vue';
+import { createRouter, createWebHashHistory } from 'vue-router';
+import App from './App.vue';
+import HomeView from './views/HomeView.vue';
+import { content, loadProjectContent, loadRemoteContent } from './content/store.js';
+import { entryAccepted } from './content/entry.js';
+import './style.css';
+import './reference.css';
+
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [
+    { path: '/', alias: '/pages/index/index', name: 'home', component: HomeView },
+    { path: '/pages/gate/gate', name: 'entry', component: () => import('./views/EntryView.vue'), meta: { title: '年龄提示', standalone: true } },
+    { path: '/policies/:kind(agreement|privacy)', name: 'policy', component: () => import('./views/PolicyView.vue'), meta: { title: '协议', standalone: true } },
+    { path: '/login', alias: '/pages/login/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: '登录', standalone: true } },
+    { path: '/services', alias: '/pages/index/index2', name: 'services', component: () => import('./views/ServicesView.vue'), meta: { title: '分类' } },
+    { path: '/services/:id', name: 'service', component: () => import('./views/ServiceView.vue'), meta: { title: '服务详情', focusPage: true } },
+    { path: '/checkout/:id', name: 'checkout', component: () => import('./views/CheckoutView.vue'), meta: { title: '确认预订', focusPage: true } },
+    { path: '/members', alias: '/pages/index/index3', name: 'members', component: () => import('./views/MembersView.vue'), meta: { title: '选人' } },
+    { path: '/messages', alias: '/pages/index/index4', name: 'messages', component: () => import('./views/MessagesView.vue'), meta: { title: '消息' } },
+    { path: '/updates/:id?', name: 'updates', component: () => import('./views/UpdatesView.vue'), meta: { title: '俱乐部动态' } },
+    { path: '/orders', name: 'orders', component: () => import('./views/OrdersView.vue'), meta: { title: '我的订单' } },
+    { path: '/me', alias: '/pages/index/index5', name: 'profile', component: () => import('./views/ProfileView.vue'), meta: { title: '我的' } },
+    { path: '/activities', name: 'activities', component: () => import('./views/ShortcutView.vue'), meta: { title: '老板消费活动', focusPage: true } },
+    { path: '/feedback', name: 'feedback', component: () => import('./views/ShortcutView.vue'), meta: { title: '反馈问题', focusPage: true } },
+    { path: '/download', name: 'download', component: () => import('./views/ShortcutView.vue'), meta: { title: '下载怪兽 App', focusPage: true } },
+    { path: '/content', name: 'editor', component: () => import('./views/ContentEditor.vue'), meta: { title: '店铺内容编辑', focusPage: true, beforeEntry: true } },
+    { path: '/:pathMatch(.*)*', name: 'missing', component: () => import('./views/MissingView.vue'), meta: { title: '页面不存在' } },
+  ],
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved;
+    if (to.path !== from.path) return { top: 0 };
+  },
+});
+
+router.beforeEach(to => {
+  if (to.meta.standalone || to.meta.beforeEntry || entryAccepted(content.value)) return true;
+  return { name: 'entry', query: to.name === 'home' ? {} : { next: to.fullPath }, replace: true };
+});
+
+async function start() {
+  await loadProjectContent();
+  const app = createApp(App);
+  app.use(router);
+  await router.isReady();
+  app.mount('#app');
+  loadRemoteContent();
+}
+
+start().catch(error => {
+  const root = document.getElementById('app');
+  root.textContent = error.message;
+  root.setAttribute('role', 'alert');
+});

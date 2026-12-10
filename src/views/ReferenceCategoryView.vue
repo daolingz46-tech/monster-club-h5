@@ -1,0 +1,36 @@
+<script setup>
+import { computed, ref } from 'vue';
+import { content } from '../content/store.js';
+import { artworkIcons, assetUrl } from '../shop.js';
+import { salesCount } from '../useCatalog.js';
+
+const rank = ref(false);
+const ranked = computed(() => [...content.value.services].sort((first, second) => salesCount(second) - salesCount(first)).slice(0, 20));
+</script>
+
+<template>
+  <div class="reference-home reference-category-page">
+    <header class="reference-category-title"><h1>全部游戏</h1></header>
+    <div class="reference-category-tabs" role="group" aria-label="分类列表模式">
+      <button type="button" :aria-pressed="!rank" @click="rank = false">综合</button>
+      <button type="button" :aria-pressed="rank" @click="rank = true">排行榜</button>
+    </div>
+    <div v-if="!rank" class="reference-category-content">
+      <section v-for="category in content.categories" :key="category.id" class="reference-category-panel">
+        <h2>{{ category.title }}</h2>
+        <div class="reference-category-grid">
+          <RouterLink v-for="item in category.children.length ? category.children : [category]" :key="item.id" :to="{ name: 'home', query: { category: category.id, sub: item.id === category.id ? undefined : item.id } }">
+            <span v-if="item.image"><img :src="assetUrl(item.image)" alt="" loading="lazy" /></span>
+            <span v-else><component :is="artworkIcons[category.icon]" :size="22" /></span>
+            {{ item.title }}
+          </RouterLink>
+        </div>
+      </section>
+    </div>
+    <div v-else class="reference-rank-list">
+      <RouterLink v-for="service in ranked" :key="service.id" :to="{ name: 'service', params: { id: service.id } }" class="reference-rank-card">
+        <img v-if="service.image" :src="assetUrl(service.image)" alt="" loading="lazy" /><span><strong>{{ service.title }}</strong><small>{{ service.salesText }}</small></span><span class="reference-rank-action">立即下单</span>
+      </RouterLink>
+    </div>
+  </div>
+</template>
