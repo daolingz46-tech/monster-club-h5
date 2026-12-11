@@ -2,7 +2,7 @@
 
 俱乐部使用 `club.musetoken.store`。这个主机名绑定 `monster-club-storefront` Worker，前端静态文件和同域接口一起部署。俱乐部的 SQLite、上传图片和实时连接都保存在专属 Durable Object。[Workers 自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) · [Durable Objects SQLite](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
 
-`musetoken.store` 继续绑定商城 Worker。未来加子域名时，为每个站点选一个确切的主机名和独立的 Worker、数据库、上传存储和密钥。两个站点的登录 Cookie 各自绑定所在的主机名。子域名会公开显示所属主域名，并消耗 Cloudflare 区域的 DNS 记录配额。[Cloudflare DNS 记录配额](https://developers.cloudflare.com/dns/manage-dns-records/#dns-records-quota)
+新增站点时，为每个站点选一个确切的主机名和独立的 Worker、数据库、上传存储和密钥。登录 Cookie 绑定当前站点的主机名。子域名会公开显示所属主域名，并消耗 Cloudflare 区域的 DNS 记录配额。[Cloudflare DNS 记录配额](https://developers.cloudflare.com/dns/manage-dns-records/#dns-records-quota)
 
 ## 构建与部署
 
