@@ -20,6 +20,7 @@ const sort = computed(() => typeof route.query.sort === 'string' && Object.hasOw
 const visibleServices = computed(() => {
   const query = keyword.value.trim().toLocaleLowerCase();
   const results = content.value.services.filter(service => {
+    if (!service.enabled) return false;
     const category = categoryMap.value.get(service.categoryId);
     const index = [service.title, service.summary, category?.title].join(' ').toLocaleLowerCase();
     return (!categoryId.value || service.categoryId === categoryId.value) && (!query || index.includes(query));

@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { createStorefront } from './index.js';
+
+async function fixture(t) {
+  const root = realpathSync(tmpdir());
+  const temporary = mkdtempSync(join(root, 'club-test-'));
+  const distDir = join(temporary, 'dist');
+  const dataDir = join(temporary, 'data');
+  mkdirSync(distDir);
+  writeFileSync(join(distDir, 'index.html'), '<html><head></head><body>Test storefront</body></html>');
+  let server;
+
+  async function start() {
+    ({ server } = createStorefront({ distDir, dataDir, devSms: true }));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return `http://127.0.0.1:${server.address().port}`;
+  }
+
+  async function stop() {
+    if (server?.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+  t.after(async () => {
+    await stop();
+    if (dirname(temporary) === root) rmSync(temporary, { recursive: true, force: true });
+  });
+
+  let origin = await start();
+  function browser() {
+    const cookies = new Map();
+    return async (path, { method = 'GET', body, headers = {} } = {}) => {
+      const cookie = [...cookies].map(([key, value]) => `${key}=${value}`).join('; ');
+      const response = await fetch(origin + path, {
+        method,
+        headers: {
+          ...(cookie ? { Cookie: cookie } : {}),
+          ...(method !== 'GET' ? { Origin: origin } : {}),
+          ...(body && !Buffer.isBuffer(body) ? { 'Content-Type': 'application/json' } : {}),
+          ...headers,
+        },
+        body: body && !Buffer.isBuffer(body) ? JSON.stringify(body) : body,
+      });
+      for (const header of response.headers.getSetCookie()) {
+        const [key, value] = header.split(';')[0].split('=');
+        if (value) cookies.set(key, value);
+        else cookies.delete(key);
+      }
+      const type = response.headers.get('content-type') ?? '';
+      const data = response.status === 304 ? undefined : type.includes('application/json') ? await response.json() : Buffer.from(await response.arrayBuffer());
+      return { status: response.status, data, headers: response.headers };
+    };
+  }
+
+  const post = (browser, path, body) => browser(path, { method: 'POST', body });
+  async function manager() {
+    const client = browser();
+    const password = randomBytes(18).toString('hex');
+    const setup = await post(client, '/api/admin/setup', { username: 'operator', password });
+    assert.equal(setup.status, 200);
+    assert.equal(setup.data.admin.username, 'operator');
+    return { client, password };
+  }
+
+  return { browser, manager, post, restart: async () => { await stop(); origin = await start(); } };
+}
+
+test('administrator saves a private draft, publishes it, and retains it after restart', async t => {
+  const { browser, manager, post, restart } = await fixture(t);
+  const publicUser = browser();
+  assert.equal((await publicUser('/api/admin/site')).status, 401);
+  assert.equal((await publicUser('/api/admin/setup', { method: 'POST', body: {}, headers: { Origin: 'https://unrelated.example' } })).status, 403);
+  assert.match((await publicUser('/')).data.toString(), /club-backend/);
+  const { client, password } = await manager();
+  assert.equal((await post(publicUser, '/api/admin/setup', { username: 'second', password })).status, 409);
+
+  const previous = await publicUser('/api/site-config');
+  const { draft, version } = (await client('/api/admin/site')).data;
+  const original = draft.club.name;
+  draft.club.name = '后台发布测试俱乐部';
+  draft.club.privateMeta = 'must stay outside the public content schema';
+  draft.club.recruitment.url = 'https://recruit.example/';
+  draft.home.sections.find(section => section.id === 'banner').visible = false;
+  draft.posts.push({ id: 'official-test', title: '公告', summary: '', body: '测试官方消息', date: '2026-01-01', official: true });
+  const uploaded = await client('/api/admin/media', { method: 'POST', body: readFileSync(new URL('../public/media/club-original-logo.png', import.meta.url)) });
+  assert.equal(uploaded.status, 200);
+  assert.match(uploaded.data.url, /^\/media\/uploads\/[a-f0-9]{64}\.png$/);
+  draft.club.logo = uploaded.data.url;
+  draft.navigation[0].activeImage = uploaded.data.url;
+  assert.equal((await client('/api/admin/media', { method: 'POST', body: Buffer.from('<svg></svg>') })).status, 415);
+
+  const saved = await client('/api/admin/site', { method: 'PUT', body: { draft, version } });
+  assert.equal(saved.data.draftUnpublished, true);
+  assert.equal(saved.data.draft.club.privateMeta, undefined);
+  assert.equal((await publicUser('/api/site-config')).data.club.name, original);
+  assert.equal((await client('/api/admin/site', { method: 'PUT', body: { draft, version } })).status, 409);
+  const published = await post(client, '/api/admin/site/publish', { version: saved.data.version });
+  assert.equal(published.data.publishedRevision, 2);
+  const next = await publicUser('/api/site-config', { headers: { 'If-None-Match': previous.headers.get('etag') } });
+  assert.equal(next.data.club.name, draft.club.name);
+  assert.equal(next.data.club.logo, uploaded.data.url);
+  assert.equal(next.data.club.recruitment.url, 'https://recruit.example/');
+  assert.equal(next.data.navigation[0].activeImage, uploaded.data.url);
+  assert.equal(next.data.posts.find(post => post.id === 'official-test').official, true);
+  assert.equal(next.data.home.sections.find(section => section.id === 'banner').visible, false);
+  assert.equal((await publicUser('/api/site-config', { headers: { 'If-None-Match': next.headers.get('etag') } })).status, 304);
+  await restart();
+  assert.equal((await publicUser('/api/site-config')).data.club.name, draft.club.name);
+  assert.equal((await publicUser(uploaded.data.url)).headers.get('content-type'), 'image/png');
+  assert.equal((await client('/api/admin/site')).status, 200);
+});
+
+test('orders use published prices and idempotency, scope conversations, and support fulfilment and feedback', async t => {
+  const { browser, manager, post, restart } = await fixture(t);
+  const buyer = browser();
+  const outsider = browser();
+  const { client } = await manager();
+  await post(buyer, '/api/session/guest');
+  await post(outsider, '/api/session/guest');
+  const config = (await buyer('/api/site-config')).data;
+  const service = config.services.find(product => product.id === 'goods-266');
+  const plan = service.plans[1];
+  const input = { requestId: randomUUID(), serviceId: service.id, planId: plan.id, quantity: 2, gameId: '123456', platform: service.platforms[0], note: '测试订单', addonIds: [], expectedTotal: plan.priceCents * 2 };
+  assert.equal((await post(buyer, '/api/orders', { ...input, expectedTotal: 1 })).data.code, 'price_changed');
+  const [first, duplicate] = await Promise.all([post(buyer, '/api/orders', input), post(buyer, '/api/orders', input)]);
+  assert.equal(first.data.id, duplicate.data.id);
+  assert.equal(first.data.totalCents, plan.priceCents * 2);
+  const id = first.data.id;
+  assert.equal((await buyer('/api/orders')).data.items.length, 1);
+  assert.equal((await outsider(`/api/orders/${id}`)).status, 404);
+  assert.equal((await post(outsider, `/api/orders/${id}/messages`, { body: '另一位访客' })).status, 404);
+  assert.equal((await post(outsider, '/api/feedback', { orderId: id, body: '无法关联此订单' })).status, 404);
+
+  const adminOrders = await client('/api/admin/orders');
+  assert.equal(adminOrders.data.items[0].id, id);
+  assert.equal((await client(`/api/admin/orders/${id}`, { method: 'PATCH', body: { version: 1, status: 'completed' } })).status, 422);
+  const accepted = await client(`/api/admin/orders/${id}`, { method: 'PATCH', body: { version: 1, status: 'accepted', assigneeId: config.members[0].id } });
+  assert.equal(accepted.data.status, 'accepted');
+  assert.equal(accepted.data.assignee, config.members[0].name);
+  assert.deepEqual((await buyer('/api/orders?status=accepted')).data.items.map(order => order.id), [id]);
+  assert.equal((await buyer('/api/orders?status=pending')).data.items.length, 0);
+  assert.equal((await post(buyer, `/api/orders/${id}/cancel`)).status, 409);
+  assert.equal((await client(`/api/admin/orders/${id}`, { method: 'PATCH', body: { version: 1, status: 'serving' } })).status, 409);
+  await post(buyer, `/api/orders/${id}/messages`, { body: '请确认时间' });
+  await post(client, `/api/admin/orders/${id}/messages`, { body: '时间已确认' });
+  assert.deepEqual((await buyer(`/api/orders/${id}/messages`)).data.items.slice(-2).map(item => item.body), ['请确认时间', '时间已确认']);
+
+  const feedback = await post(buyer, '/api/feedback', { orderId: id, body: '测试售后' });
+  const resolved = await client(`/api/admin/feedback/${feedback.data.id}`, { method: 'PATCH', body: { version: 1, status: 'resolved', reply: '已处理该问题' } });
+  assert.equal(resolved.data.status, 'resolved');
+  assert.equal((await buyer('/api/feedback')).data.items[0].reply, '已处理该问题');
+  assert.equal((await outsider('/api/feedback')).data.items.length, 0);
+  await restart();
+  assert.equal((await buyer(`/api/orders/${id}`)).data.status, 'accepted');
+  assert.equal((await buyer('/api/feedback')).data.items[0].reply, '已处理该问题');
+});
+
+test('login uses an expiring, single-use code and can be required for checkout', async t => {
+  const { browser, manager, post } = await fixture(t);
+  const buyer = browser();
+  const { client } = await manager();
+  await post(buyer, '/api/session/guest');
+  const { draft, version } = (await client('/api/admin/site')).data;
+  draft.checkout.requireLogin = true;
+  const saved = await client('/api/admin/site', { method: 'PUT', body: { draft, version } });
+  await post(client, '/api/admin/site/publish', { version: saved.data.version });
+  const service = draft.services.find(item => item.id === 'goods-266');
+  const plan = service.plans[0];
+  const order = { requestId: randomUUID(), serviceId: service.id, planId: plan.id, expectedTotal: plan.priceCents, quantity: 1, gameId: '123456', platform: service.platforms[0], addonIds: [] };
+  assert.equal((await post(buyer, '/api/orders', order)).data.code, 'login_required');
+  const phone = '19900000000';
+  const code = await post(buyer, '/api/auth/otp', { phone });
+  assert.match(code.data.developmentCode, /^\d{6}$/);
+  const input = { phone, code: code.data.developmentCode, agreed: true };
+  assert.equal((await post(buyer, '/api/auth/login', { ...input, agreed: false })).status, 422);
+  assert.equal((await post(buyer, '/api/auth/login', input)).data.account.phone, '199****0000');
+  assert.equal((await post(buyer, '/api/auth/login', input)).status, 401);
+  assert.equal((await post(buyer, '/api/orders', order)).data.status, 'pending');
+  assert.equal((await post(buyer, '/api/auth/logout')).status, 200);
+  assert.equal((await buyer('/api/orders')).data.items.length, 0);
+});

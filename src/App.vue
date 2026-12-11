@@ -10,21 +10,22 @@ const supportDialog = ref();
 const club = computed(() => content.value.club);
 const theme = computed(() => content.value.theme);
 
-const classicNav = [
-  { name: 'home', label: '首页', icon: House },
-  { name: 'services', label: '服务', icon: LayoutGrid },
-  { name: 'members', label: '队友', icon: UsersRound },
-  { name: 'orders', label: '订单', icon: ClipboardList },
-  { name: 'profile', label: '我的', icon: UserRound },
-];
-const referenceNav = [
-  { name: 'home', label: '首页', icon: House, asset: 'home' },
-  { name: 'services', label: '分类', icon: LayoutGrid, asset: 'cate' },
-  { name: 'members', label: '打手', icon: UsersRound, asset: 'dashou' },
-  { name: 'messages', label: '消息', icon: MessageCircle, asset: 'message' },
-  { name: 'profile', label: '我的', icon: UserRound, asset: 'my' },
-];
-const navItems = computed(() => theme.value.style === 'reference' ? referenceNav : classicNav);
+const navIcons = { home: House, services: LayoutGrid, members: UsersRound, orders: ClipboardList, messages: MessageCircle, profile: UserRound };
+const referenceAssets = { home: 'home', services: 'cate', members: 'dashou', messages: 'message', profile: 'my' };
+const navItems = computed(() => content.value.navigation.filter(item => item.visible).map(item => ({
+  name: item.id,
+  label: item.label,
+  icon: navIcons[item.id],
+  image: item.image,
+  activeImage: item.activeImage,
+  asset: theme.value.style === 'reference' ? referenceAssets[item.id] : undefined,
+})));
+
+function navImage(item, active) {
+  if (active && item.activeImage) return item.activeImage;
+  if (item.image) return item.image;
+  return item.asset ? `/media/reference/nav-${item.asset}${active ? '-active' : ''}.png` : '';
+}
 
 const themeStyle = computed(() => {
   const accent = theme.value.accent;
@@ -87,10 +88,10 @@ watchEffect(() => {
       <RouterLink :to="{ name: 'updates' }">俱乐部动态 <ArrowUpRight :size="14" /></RouterLink>
     </footer>
 
-    <nav v-if="!route.meta.focusPage" class="mobile-nav" aria-label="移动端主导航">
+    <nav v-if="!route.meta.focusPage" class="mobile-nav" aria-label="移动端主导航" :style="{ '--nav-count': navItems.length }">
       <RouterLink v-for="item in navItems" :key="item.name" :to="{ name: item.name }" custom v-slot="{ href, navigate, isActive, isExactActive }">
         <a :href="href" :class="{ 'router-link-active': isActive }" :aria-current="isExactActive ? 'page' : undefined" @click="navigate">
-          <img v-if="item.asset" :src="assetUrl(`/media/reference/nav-${item.asset}${isActive ? '-active' : ''}.png`)" alt="" />
+          <img v-if="navImage(item, isActive)" :src="assetUrl(navImage(item, isActive))" alt="" width="21" height="21" />
           <component v-else :is="item.icon" :size="21" :stroke-width="1.85" />
           <span>{{ item.label }}</span>
         </a>

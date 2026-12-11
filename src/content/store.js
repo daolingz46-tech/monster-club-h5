@@ -1,6 +1,7 @@
 import { shallowRef, ref } from 'vue';
 import defaultsUrl from './site.json?url';
 import { validateContent } from './schema.js';
+import { api, backendEnabled } from '../backend.js';
 
 const storageKey = 'club-storefront.preview.v1';
 let publishedContent;
@@ -14,16 +15,27 @@ function readPreview() {
   }
 }
 
-const savedPreview = readPreview();
+const savedPreview = backendEnabled ? null : readPreview();
 export const content = shallowRef(savedPreview);
 export const hasLocalPreview = ref(Boolean(savedPreview));
 export const hasRemoteContent = ref(false);
 
 export async function loadProjectContent() {
+  if (backendEnabled) {
+    await refreshPublishedContent();
+    return;
+  }
   const response = await fetch(defaultsUrl, { headers: { Accept: 'application/json' } });
   if (!response.ok) throw new Error('店铺的默认配置暂时无法读取。');
   publishedContent = validateContent(await response.json());
   if (!hasLocalPreview.value) content.value = publishedContent;
+}
+
+export async function refreshPublishedContent() {
+  if (!backendEnabled) return;
+  publishedContent = validateContent(await api('/site-config'));
+  hasRemoteContent.value = true;
+  content.value = publishedContent;
 }
 
 export function copyContent(config = content.value) {
@@ -44,6 +56,7 @@ export function clearPreview() {
 }
 
 export async function loadRemoteContent() {
+  if (backendEnabled) return;
   const url = import.meta.env.VITE_SITE_CONTENT_URL;
   if (!url) return;
 
@@ -59,6 +72,7 @@ export async function loadRemoteContent() {
 }
 
 window.addEventListener('storage', event => {
+  if (backendEnabled) return;
   if (event.key !== storageKey && event.key !== null) return;
   const preview = readPreview();
   hasLocalPreview.value = Boolean(preview);

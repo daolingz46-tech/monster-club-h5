@@ -24,7 +24,7 @@ export function useCatalog(keyword, initialCategory = '', initialChild = '') {
       const matchesCategory = !category.value || service.categoryId === category.value.id;
       const matchesChild = !selectedChild.value || service.subCategoryId === selectedChild.value;
       const matchesSearch = !query || `${service.title} ${service.summary}`.toLowerCase().includes(query);
-      return matchesCategory && matchesChild && matchesSearch;
+      return service.enabled && matchesCategory && matchesChild && matchesSearch;
     });
     if (sort.value === 'asc') return results.sort((first, second) => startingPrice(first) - startingPrice(second));
     if (sort.value === 'desc') return results.sort((first, second) => startingPrice(second) - startingPrice(first));

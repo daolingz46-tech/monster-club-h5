@@ -11,7 +11,7 @@ import ReferenceServiceView from './ReferenceServiceView.vue';
 const route = useRoute();
 const openSupport = inject('openSupport');
 const selectedPlan = ref('');
-const service = computed(() => content.value.services.find(item => item.id === route.params.id));
+const service = computed(() => content.value.services.find(item => item.enabled && item.id === route.params.id));
 const category = computed(() => content.value.categories.find(item => item.id === service.value?.categoryId));
 const plan = computed(() => service.value?.plans.find(item => item.id === selectedPlan.value) ?? service.value?.plans[0]);
 const checkout = computed(() => ({ name: 'checkout', params: { id: service.value.id }, query: { plan: plan.value.id } }));

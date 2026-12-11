@@ -9,7 +9,7 @@ const router = useRouter();
 const policy = computed(() => route.params.kind === 'privacy' ? content.value.entry.privacy : content.value.entry.agreement);
 
 function back() {
-  if (route.query.from === 'login') router.push({ name: 'login' });
+  if (route.query.from === 'login') router.push({ name: 'login', query: { next: route.query.next } });
   else router.push({ name: 'entry', query: { next: route.query.next } });
 }
 </script>

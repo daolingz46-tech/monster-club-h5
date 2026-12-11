@@ -5,7 +5,7 @@ import { artworkIcons, assetUrl } from '../shop.js';
 import { salesCount } from '../useCatalog.js';
 
 const rank = ref(false);
-const ranked = computed(() => [...content.value.services].sort((first, second) => salesCount(second) - salesCount(first)).slice(0, 20));
+const ranked = computed(() => content.value.services.filter(service => service.enabled).sort((first, second) => salesCount(second) - salesCount(first)).slice(0, 20));
 </script>
 
 <template>

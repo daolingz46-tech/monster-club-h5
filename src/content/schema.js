@@ -36,6 +36,13 @@ export const shortcutTargets = {
   orders: '我的订单',
 };
 
+export const navigationNames = { home: '首页', services: '分类', members: '打手', messages: '消息', orders: '订单', profile: '我的' };
+
+export function defaultNavigation(style) {
+  const names = style === 'reference' ? ['home', 'services', 'members', 'messages', 'profile'] : ['home', 'services', 'members', 'orders', 'profile'];
+  return names.map(id => ({ id, label: style !== 'reference' && id === 'services' ? '服务' : style !== 'reference' && id === 'members' ? '队友' : navigationNames[id], visible: true, image: '', activeImage: '' }));
+}
+
 const entryDefaults = {
   enabled: false,
   revision: '1',
@@ -123,12 +130,27 @@ export function validateContent(config) {
   object(club.support, '客服');
   fields(club.support, { title: '客服标题', description: '客服说明', hours: '客服时间', contact: '客服账号', url: '客服链接' }, ['description', 'hours', 'contact', 'url']);
   requireValue(!club.support.url || isHttps(club.support.url), '客服链接请使用 HTTPS 地址。');
+  club.recruitment ??= { label: '打手招募', url: '' };
+  object(club.recruitment, '打手招募');
+  fields(club.recruitment, { label: '招募入口文字', url: '招募链接' }, ['url']);
+  requireValue(!club.recruitment.url || isHttps(club.recruitment.url), '招募链接请使用 HTTPS 地址。');
   object(club.announcement, '公告');
   fields(club.announcement, { label: '公告标签', text: '公告正文', postId: '公告关联文章' }, ['postId']);
   object(theme, '主题');
   theme.style ??= 'classic';
   requireValue(['classic', 'reference'].includes(theme.style), '店铺样式无法识别。');
   requireValue(typeof theme.accent === 'string' && /^#[a-f0-9]{6}$/i.test(theme.accent), '主题色请使用 6 位十六进制颜色。');
+  config.navigation ??= defaultNavigation(theme.style);
+  collection(config.navigation, '底部导航');
+  requireValue(config.navigation.some(item => item.visible === true), '底部导航请保留至少一个入口。');
+  for (const item of config.navigation) {
+    fields(item, { label: '导航文字' });
+    requireValue(Object.hasOwn(navigationNames, item.id) && typeof item.visible === 'boolean' && item.label.length <= 12, '导航入口或文字无效。');
+    item.image ??= '';
+    item.activeImage ??= '';
+    media(item.image, `「${item.label}」的导航图标`);
+    media(item.activeImage, `「${item.label}」选中时的图标`);
+  }
 
   object(home, '首页');
   const blockIds = collection(home.sections, '首页板块');
@@ -189,6 +211,8 @@ export function validateContent(config) {
     fields(service, { title: '服务名称', categoryId: '服务所属分类', summary: '服务简介', description: '服务详情', tone: '服务配色' }, ['summary', 'description']);
     requireValue(categoryIds.has(service.categoryId), `请为「${service.title}」选择一个现有分类。`);
     requireValue(typeof service.featured === 'boolean' && Object.hasOwn(serviceTones, service.tone), `「${service.title}」的首页推荐或配色设置无效。`);
+    service.enabled ??= true;
+    requireValue(typeof service.enabled === 'boolean', `「${service.title}」的上架设置无效。`);
     media(service.image, `「${service.title}」的图片`);
     service.subCategoryId ??= '';
     service.salesText ??= '';
@@ -224,6 +248,8 @@ export function validateContent(config) {
   const postIds = collection(posts, '动态');
   for (const post of posts) {
     fields(post, { title: '动态标题', summary: '动态摘要', body: '动态正文', date: '发布日期' }, ['summary']);
+    post.official ??= false;
+    requireValue(typeof post.official === 'boolean', '官方消息开关格式不正确。');
     const date = new Date(`${post.date}T00:00:00Z`);
     requireValue(Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === post.date, '请填写有效的动态发布日期。');
   }
@@ -231,5 +257,8 @@ export function validateContent(config) {
   config.checkout ??= { notice: '', gameIdLabel: '数字编码ID', gameIdPlaceholder: '请输入数字编码ID', platformLabel: '游戏区服', noteLabel: '下单备注', notePlaceholder: '选填' };
   object(config.checkout, '下单表单');
   fields(config.checkout, { notice: '下单须知', gameIdLabel: '游戏编号字段', gameIdPlaceholder: '游戏编号提示', platformLabel: '区服字段', noteLabel: '备注字段', notePlaceholder: '备注提示' }, ['notice', 'gameIdPlaceholder', 'notePlaceholder']);
+  config.checkout.enabled ??= true;
+  config.checkout.requireLogin ??= false;
+  requireValue(typeof config.checkout.enabled === 'boolean' && typeof config.checkout.requireLogin === 'boolean', '下单开关或登录设置无效。');
   return config;
 }

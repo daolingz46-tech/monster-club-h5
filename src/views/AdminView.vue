@@ -1,0 +1,118 @@
+<script setup>
+import { onMounted, ref } from 'vue';
+import { ArrowUpRight, ClipboardList, LogOut, MessageSquare, PanelsTopLeft, Shield } from '@lucide/vue';
+import { api, backendEnabled } from '../backend.js';
+import ContentEditor from './ContentEditor.vue';
+import AdminOperations from './AdminOperations.vue';
+
+const session = ref(null);
+const tab = ref('content');
+const username = ref('');
+const password = ref('');
+const setupToken = ref('');
+const currentPassword = ref('');
+const nextPassword = ref('');
+const error = ref('');
+const notice = ref('');
+const busy = ref(false);
+const tabs = [
+  { id: 'content', label: '店铺内容', icon: PanelsTopLeft },
+  { id: 'orders', label: '订单管理', icon: ClipboardList },
+  { id: 'feedback', label: '售后反馈', icon: MessageSquare },
+  { id: 'security', label: '管理员账号', icon: Shield },
+];
+
+async function loadSession() {
+  if (!backendEnabled || busy.value) return;
+  busy.value = true;
+  error.value = '';
+  try { session.value = await api('/admin/session'); }
+  catch (failure) { error.value = failure.message; }
+  finally { busy.value = false; }
+}
+
+onMounted(loadSession);
+
+async function authenticate() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  try {
+    const result = await api(session.value.needsSetup ? '/admin/setup' : '/admin/login', {
+      method: 'POST', body: { username: username.value.trim(), password: password.value, setupToken: setupToken.value },
+    });
+    session.value = { ...session.value, needsSetup: false, admin: result.admin };
+    tab.value = 'content';
+    password.value = '';
+    setupToken.value = '';
+  } catch (failure) { error.value = failure.message; }
+  finally { busy.value = false; }
+}
+
+async function logout() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  try {
+    await api('/admin/logout', { method: 'POST' });
+    session.value = { ...session.value, admin: null };
+    notice.value = '';
+  } catch (failure) { error.value = failure.message; }
+  finally { busy.value = false; }
+}
+
+async function changePassword() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    await api('/admin/password', { method: 'POST', body: { currentPassword: currentPassword.value, password: nextPassword.value } });
+    currentPassword.value = '';
+    nextPassword.value = '';
+    notice.value = '密码已更新，其他后台会话已退出。';
+  } catch (failure) { error.value = failure.message; }
+  finally { busy.value = false; }
+}
+</script>
+
+<template>
+  <div class="admin-page page-stack">
+    <header class="admin-heading">
+      <div><p v-if="session?.admin" class="admin-operator">{{ session.admin.username }}</p><h1>店铺管理后台</h1></div>
+      <div class="admin-heading-actions">
+        <RouterLink :to="{ name: 'home' }" target="_blank" rel="noopener" class="button button-quiet">打开店铺 <ArrowUpRight :size="16" /></RouterLink>
+        <button v-if="session?.admin" type="button" class="button button-quiet" :disabled="busy" @click="logout"><LogOut :size="17" /> 退出后台</button>
+      </div>
+    </header>
+    <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
+
+    <div v-if="!backendEnabled" class="reading-panel admin-login"><h2>静态演示</h2><p>后台管理入口位于店铺服务的运行地址。</p><RouterLink :to="{ name: 'editor' }" class="button button-primary">编辑本地预览</RouterLink></div>
+    <div v-else-if="!session" class="reading-panel admin-login">
+      <p>{{ busy ? '正在连接后台…' : '后台连接中断。' }}</p>
+      <button v-if="!busy" class="button button-secondary" type="button" @click="loadSession">重新连接</button>
+    </div>
+    <form v-else-if="!session.admin" class="reading-panel admin-login" @submit.prevent="authenticate">
+      <h2>{{ session.needsSetup ? '创建管理员' : '管理员登录' }}</h2>
+      <label class="field"><span>管理员用户名</span><input v-model="username" type="text" autocomplete="username" maxlength="40" required /></label>
+      <label class="field"><span>管理员密码</span><input v-model="password" type="password" :autocomplete="session.needsSetup ? 'new-password' : 'current-password'" :minlength="session.needsSetup ? 12 : undefined" maxlength="128" required /></label>
+      <label v-if="session.needsSetup && session.setupNeedsToken" class="field"><span>部署初始化令牌</span><input v-model="setupToken" type="password" autocomplete="off" required /></label>
+      <button type="submit" class="button button-primary" :disabled="busy">{{ session.needsSetup ? '创建并登录' : '登录后台' }}</button>
+    </form>
+
+    <template v-else>
+      <nav class="admin-tabs" aria-label="后台功能">
+        <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="tab = item.id"><component :is="item.icon" :size="17" />{{ item.label }}</button>
+      </nav>
+      <ContentEditor v-show="tab === 'content'" managed />
+      <AdminOperations v-if="tab === 'orders' || tab === 'feedback'" :key="tab" :mode="tab" />
+      <form v-if="tab === 'security'" class="reading-panel admin-login" @submit.prevent="changePassword">
+        <h2>修改管理员密码</h2>
+        <label class="field"><span>原密码</span><input v-model="currentPassword" type="password" maxlength="128" autocomplete="current-password" required /></label>
+        <label class="field"><span>新密码</span><input v-model="nextPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required /></label>
+        <p v-if="notice" class="feedback success" role="status">{{ notice }}</p>
+        <button type="submit" class="button button-primary" :disabled="busy">更新密码</button>
+      </form>
+    </template>
+  </div>
+</template>

@@ -4,8 +4,11 @@ import App from './App.vue';
 import HomeView from './views/HomeView.vue';
 import { content, loadProjectContent, loadRemoteContent } from './content/store.js';
 import { entryAccepted } from './content/entry.js';
+import { backendEnabled } from './backend.js';
+import { loadAccount } from './account.js';
 import './style.css';
 import './reference.css';
+import './admin.css';
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -21,11 +24,13 @@ const router = createRouter({
     { path: '/messages', alias: '/pages/index/index4', name: 'messages', component: () => import('./views/MessagesView.vue'), meta: { title: '消息' } },
     { path: '/updates/:id?', name: 'updates', component: () => import('./views/UpdatesView.vue'), meta: { title: '俱乐部动态' } },
     { path: '/orders', name: 'orders', component: () => import('./views/OrdersView.vue'), meta: { title: '我的订单' } },
+    { path: '/orders/:id', name: 'order', component: () => import('./views/OrderView.vue'), meta: { title: '订单详情', focusPage: true } },
     { path: '/me', alias: '/pages/index/index5', name: 'profile', component: () => import('./views/ProfileView.vue'), meta: { title: '我的' } },
     { path: '/activities', name: 'activities', component: () => import('./views/ShortcutView.vue'), meta: { title: '老板消费活动', focusPage: true } },
     { path: '/feedback', name: 'feedback', component: () => import('./views/ShortcutView.vue'), meta: { title: '反馈问题', focusPage: true } },
     { path: '/download', name: 'download', component: () => import('./views/ShortcutView.vue'), meta: { title: '下载怪兽 App', focusPage: true } },
     { path: '/content', name: 'editor', component: () => import('./views/ContentEditor.vue'), meta: { title: '店铺内容编辑', focusPage: true, beforeEntry: true } },
+    { path: '/admin', name: 'admin', component: () => import('./views/AdminView.vue'), meta: { title: '店铺后台', focusPage: true, beforeEntry: true } },
     { path: '/:pathMatch(.*)*', name: 'missing', component: () => import('./views/MissingView.vue'), meta: { title: '页面不存在' } },
   ],
   scrollBehavior(to, from, saved) {
@@ -35,6 +40,7 @@ const router = createRouter({
 });
 
 router.beforeEach(to => {
+  if (to.name === 'editor' && backendEnabled) return { name: 'admin' };
   if (to.meta.standalone || to.meta.beforeEntry || entryAccepted(content.value)) return true;
   return { name: 'entry', query: to.name === 'home' ? {} : { next: to.fullPath }, replace: true };
 });
@@ -46,6 +52,7 @@ async function start() {
   await router.isReady();
   app.mount('#app');
   loadRemoteContent();
+  loadAccount().catch(() => {});
 }
 
 start().catch(error => {

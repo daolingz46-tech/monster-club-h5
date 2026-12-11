@@ -1,15 +1,20 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Download, Plus, RotateCcw, Save, Trash2, Upload } from '@lucide/vue';
-import { clearPreview, content, copyContent, hasLocalPreview, hasRemoteContent, savePreview } from '../content/store.js';
-import { categoryIcons, sections, serviceTones, shortcutTargets, slideTargets, validateContent } from '../content/schema.js';
+import { clearPreview, content, copyContent, hasLocalPreview, hasRemoteContent, refreshPublishedContent, savePreview } from '../content/store.js';
+import { api } from '../backend.js';
+import { categoryIcons, defaultNavigation, navigationNames, sections, serviceTones, shortcutTargets, slideTargets, validateContent } from '../content/schema.js';
 import EditorField from '../components/EditorField.vue';
 import PriceField from '../components/PriceField.vue';
+import MediaField from '../components/MediaField.vue';
+
+const props = defineProps({ managed: { type: Boolean, default: false } });
 
 const sectionLinks = {
   brand: '店铺与客服',
   entry: '进站确认',
   home: '首页板块',
+  navigation: '导航入口',
   categories: '服务分类',
   services: '服务和价格',
   members: '队友',
@@ -25,7 +30,10 @@ const serviceLimit = ref(20);
 const fileInput = ref();
 const feedback = ref('');
 const failed = ref(false);
-const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(content.value));
+const working = ref(false);
+const serverDraft = ref(null);
+const savedDraft = ref('');
+const dirty = computed(() => JSON.stringify(draft.value) !== (props.managed ? savedDraft.value : JSON.stringify(content.value)));
 const filteredServices = computed(() => {
   const query = serviceFilter.value.trim().toLowerCase();
   return draft.value.services.map((service, index) => ({ service, index })).filter(({ service }) => !query || service.title.toLowerCase().includes(query));
@@ -35,21 +43,66 @@ const shownServices = computed(() => filteredServices.value.slice(0, serviceLimi
 watch(serviceFilter, () => { serviceLimit.value = 20; });
 
 watch(content, (next, previous) => {
+  if (props.managed) return;
   if (JSON.stringify(draft.value) === JSON.stringify(previous)) draft.value = copyContent(next);
 });
+
+onMounted(() => { if (props.managed) loadDraft(); });
 
 function showFeedback(text, error = false) {
   failed.value = error;
   feedback.value = text;
 }
 
-function save() {
+function displayDraft(result) {
+  draft.value = validateContent(result.draft);
+  savedDraft.value = JSON.stringify(draft.value);
+  serverDraft.value = { version: result.version, publishedRevision: result.publishedRevision, draftUnpublished: result.draftUnpublished };
+}
+
+async function loadDraft() {
+  if (working.value || serverDraft.value && dirty.value && !window.confirm('要放弃表单里的改动，载入服务器草稿吗？')) return;
+  working.value = true;
+  try {
+    displayDraft(await api('/admin/site'));
+    showFeedback('');
+  } catch (error) {
+    showFeedback(error.message, true);
+  } finally {
+    working.value = false;
+  }
+}
+
+async function save() {
+  if (working.value) return;
+  working.value = true;
   try {
     validateContent(draft.value);
-    savePreview(draft.value);
-    showFeedback('已保存到当前浏览器，可以返回店铺查看。');
+    if (props.managed) {
+      displayDraft(await api('/admin/site', { method: 'PUT', body: { draft: draft.value, version: serverDraft.value.version } }));
+      showFeedback('草稿已保存到后台。');
+    } else {
+      savePreview(draft.value);
+      showFeedback('已保存到当前浏览器，可以返回店铺查看。');
+    }
   } catch (error) {
     showFeedback(error instanceof Error ? error.message : '配置保存失败。', true);
+  } finally {
+    working.value = false;
+  }
+}
+
+async function publish() {
+  if (working.value || dirty.value || !serverDraft.value?.draftUnpublished) return;
+  working.value = true;
+  try {
+    displayDraft(await api('/admin/site/publish', { method: 'POST', body: { version: serverDraft.value.version } }));
+    showFeedback(`已发布第 ${serverDraft.value.publishedRevision} 版，访客刷新后会看到更新。`);
+    await refreshPublishedContent().catch(() => {});
+  } catch (error) {
+    showFeedback(error.message, true);
+  } finally {
+    working.value = false;
   }
 }
 
@@ -74,7 +127,7 @@ async function importConfig(event) {
     draft.value = validateContent(JSON.parse(await file.text()));
     activeEntry.value = '';
     openServices.clear();
-    showFeedback('已导入配置，保存后应用到店铺。');
+    showFeedback(props.managed ? '已导入表单。保存草稿后可以发布。' : '已导入配置，保存后应用到店铺。');
   } catch (error) {
     showFeedback(error instanceof SyntaxError ? '文件内容不是有效的 JSON。' : error.message, true);
   }
@@ -106,6 +159,15 @@ function move(list, index, offset) {
   [list[index], list[next]] = [list[next], list[index]];
 }
 
+const availableNav = computed(() => Object.keys(navigationNames).filter(id => !draft.value.navigation.some(item => item.id === id)));
+const newNav = ref('');
+
+function addNav() {
+  if (!availableNav.value.includes(newNav.value)) return;
+  draft.value.navigation.push({ id: newNav.value, label: navigationNames[newNav.value], visible: true });
+  newNav.value = '';
+}
+
 function append(list, prefix, values, openEntry = true) {
   const id = `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
   list.push({ id, ...values });
@@ -121,7 +183,7 @@ function addService() {
   }
   const id = `service-${crypto.randomUUID().slice(0, 8)}`;
   draft.value.services.unshift({
-    id, categoryId: category.id, subCategoryId: '', title: '', summary: '', description: '', tone: 'olive', image: '', featured: true,
+    id, categoryId: category.id, subCategoryId: '', title: '', summary: '', description: '', tone: 'olive', image: '', featured: true, enabled: true,
     originPriceCents: 0, salesText: '', platforms: [],
     plans: [{ id: 'standard', name: '标准规格', duration: '', priceCents: 0, description: '' }],
     addons: [],
@@ -160,33 +222,36 @@ function removePost(index) {
 
 function addPost() {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  append(draft.value.posts, 'post', { title: '', summary: '', date: today, body: '' });
+  append(draft.value.posts, 'post', { title: '', summary: '', date: today, body: '', official: false });
 }
 </script>
 
 <template>
   <div class="page-stack editor-page">
-    <RouterLink :to="{ name: 'profile' }" class="back-link"><ArrowLeft :size="17" /> 我的</RouterLink>
-    <header class="page-heading">
+    <RouterLink v-if="!managed" :to="{ name: 'profile' }" class="back-link"><ArrowLeft :size="17" /> 我的</RouterLink>
+    <header v-if="!managed" class="page-heading">
       <h1>店铺内容编辑</h1>
       <p>保存会更新当前浏览器的店铺。导出 JSON 可将配置带到其他设备或写回项目。</p>
     </header>
 
     <div class="editor-toolbar">
       <div class="editor-toolbar-status" aria-live="polite">
-        <strong>{{ dirty ? '有未保存的修改' : hasLocalPreview ? '本地预览已保存' : hasRemoteContent ? '正在使用远程配置' : '正在使用项目配置' }}</strong>
+        <strong v-if="managed">{{ !serverDraft ? '正在读取服务器草稿' : dirty ? '有未保存的修改' : serverDraft.draftUnpublished ? '草稿待发布' : `已发布第 ${serverDraft.publishedRevision} 版` }}</strong>
+        <strong v-else>{{ dirty ? '有未保存的修改' : hasLocalPreview ? '本地预览已保存' : hasRemoteContent ? '正在使用远程配置' : '正在使用项目配置' }}</strong>
         <RouterLink :to="{ name: 'home' }" class="section-link" target="_blank" rel="noopener">查看店铺 <ArrowUpRight :size="15" /></RouterLink>
       </div>
       <div class="editor-actions">
         <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="importConfig" />
-        <button type="button" class="button button-quiet" @click="fileInput.click()"><Upload :size="16" /> 导入</button>
-        <button type="button" class="button button-quiet" @click="exportConfig"><Download :size="16" /> 导出</button>
-        <button type="button" class="button button-primary" :disabled="!dirty" @click="save"><Save :size="16" /> 保存预览</button>
+        <button v-if="managed" type="button" class="button button-quiet" :disabled="working" @click="loadDraft"><RotateCcw :size="16" /> 载入草稿</button>
+        <button type="button" class="button button-quiet" :disabled="working || managed && !serverDraft" @click="fileInput.click()"><Upload :size="16" /> 导入</button>
+        <button type="button" class="button button-quiet" :disabled="working || managed && !serverDraft" @click="exportConfig"><Download :size="16" /> 导出</button>
+        <button type="button" class="button" :class="managed ? 'button-secondary' : 'button-primary'" :disabled="working || !dirty || managed && !serverDraft" @click="save"><Save :size="16" /> {{ managed ? '保存草稿' : '保存预览' }}</button>
+        <button v-if="managed" type="button" class="button button-primary" :disabled="working || dirty || !serverDraft?.draftUnpublished" @click="publish">发布到店铺</button>
       </div>
       <p v-if="feedback" class="feedback editor-feedback" :class="{ error: failed }" :role="failed ? 'alert' : 'status'">{{ feedback }}</p>
     </div>
 
-    <div class="editor-grid">
+    <fieldset v-if="!managed || serverDraft" class="editor-grid" :disabled="working">
       <nav class="editor-nav" aria-label="编辑板块">
         <button v-for="(label, key) in sectionLinks" :key="key" type="button" class="button button-quiet" @click="scrollToEditor(key)">{{ label }}</button>
       </nav>
@@ -198,13 +263,15 @@ function addPost() {
             <EditorField v-model="draft.club.name" label="店铺名称" />
             <EditorField v-model="draft.club.tagline" label="店铺简介" />
             <EditorField v-model="draft.club.versionText" label="个人页版本文字" />
-            <EditorField v-model="draft.club.logo" label="标志图片地址" placeholder="/media/logo.webp 或 HTTPS 地址" />
+            <MediaField v-model="draft.club.logo" label="标志图片地址" :upload="managed" />
             <label class="field"><span>主题强调色</span><input v-model="draft.theme.accent" type="color" /></label>
             <label class="field"><span>店铺版式</span><select v-model="draft.theme.style"><option value="reference">怪兽俱乐部 H5</option><option value="classic">原型店铺</option></select></label>
             <EditorField v-model="draft.club.support.title" label="客服弹窗标题" />
             <EditorField v-model="draft.club.support.contact" label="客服账号" />
             <EditorField v-model="draft.club.support.hours" label="客服时间" />
             <EditorField v-model="draft.club.support.url" label="客服链接" type="url" placeholder="https://" />
+            <EditorField v-model="draft.club.recruitment.label" label="招募入口文字" />
+            <EditorField v-model="draft.club.recruitment.url" label="招募链接" type="url" placeholder="https://" />
             <EditorField v-model="draft.club.support.description" label="客服说明" type="textarea" class="full-field" />
           </div>
         </section>
@@ -242,7 +309,7 @@ function addPost() {
           <div class="editor-fields">
             <label class="field"><span>轮播高度</span><input v-model.number="draft.home.bannerHeight" type="number" min="80" max="380" /></label>
             <label class="field"><span>每行商品数量</span><select v-model="draft.home.goodsColumns"><option v-for="count in [1, 2, 3, 4]" :key="count" :value="count">{{ count }} 列</option></select></label>
-            <EditorField v-model="draft.home.bannerImage" label="通栏图片地址" placeholder="/media/banner.webp 或 HTTPS 地址" />
+            <MediaField v-model="draft.home.bannerImage" label="通栏图片地址" :upload="managed" />
             <label class="field"><span>每行快捷入口数量</span><select v-model="draft.home.shortcutColumns"><option v-for="count in [2, 3, 4, 5]" :key="count" :value="count">{{ count }} 列</option></select></label>
           </div>
           <div class="editor-subsection">
@@ -253,7 +320,7 @@ function addPost() {
                 <div class="editor-fields">
                   <EditorField v-model="slide.title" label="轮播标题" type="textarea" :rows="2" />
                   <EditorField v-model="slide.description" label="轮播说明" type="textarea" :rows="2" />
-                  <EditorField v-model="slide.image" label="轮播图片地址" class="full-field" placeholder="/media/banner.webp 或 HTTPS 地址" />
+                  <MediaField v-model="slide.image" label="轮播图片地址" class="full-field" :upload="managed" />
                   <EditorField v-model="slide.buttonText" label="轮播按钮文字" />
                   <label class="field"><span>轮播按钮跳转</span><select v-model="slide.buttonTarget"><option v-for="(label, key) in slideTargets" :key="key" :value="key">{{ label }}</option></select></label>
                   <fieldset class="full-field editor-check-list"><legend>显示平台</legend><label class="check-field"><input v-model="slide.showOn" type="checkbox" value="h5" /> 普通浏览器</label><label class="check-field"><input v-model="slide.showOn" type="checkbox" value="wechat" /> 微信内</label></fieldset>
@@ -273,7 +340,7 @@ function addPost() {
               <div class="editor-item-body">
                 <div class="editor-fields">
                   <EditorField v-model="shortcut.title" label="入口文字" />
-                  <EditorField v-model="shortcut.image" label="入口图片地址" />
+                  <MediaField v-model="shortcut.image" label="入口图片地址" :upload="managed" />
                   <label class="field"><span>入口跳转</span><select v-model="shortcut.target"><option v-for="(label, key) in shortcutTargets" :key="key" :value="key">{{ label }}</option></select></label>
                   <EditorField v-model="shortcut.href" label="外部链接" placeholder="可选 HTTPS 地址" />
                   <label class="field"><span>入口文字颜色</span><input v-model="shortcut.color" type="color" /></label>
@@ -302,6 +369,27 @@ function addPost() {
           </div>
         </section>
 
+        <section id="editor-navigation" class="editor-section">
+          <div class="editor-section-heading"><h2>导航入口</h2><button type="button" class="button button-quiet small-button" @click="draft.navigation = defaultNavigation(draft.theme.style)">恢复版式默认导航</button></div>
+          <div v-for="(item, index) in draft.navigation" :key="item.id" class="editor-block editor-navigation-block">
+            <EditorField v-model="item.label" :label="`${navigationNames[item.id]}入口文字`" />
+            <label class="check-field"><input v-model="item.visible" type="checkbox" /> 显示</label>
+            <div class="move-buttons">
+              <button type="button" class="icon-button" :disabled="index === 0" :aria-label="`上移${item.label}`" @click="move(draft.navigation, index, -1)"><ArrowUp :size="16" /></button>
+              <button type="button" class="icon-button" :disabled="index === draft.navigation.length - 1" :aria-label="`下移${item.label}`" @click="move(draft.navigation, index, 1)"><ArrowDown :size="16" /></button>
+              <button type="button" class="icon-button delete-button" :aria-label="`移除${item.label}`" @click="draft.navigation.splice(index, 1)"><Trash2 :size="16" /></button>
+            </div>
+            <div class="editor-fields full-field">
+              <MediaField v-model="item.image" :label="`${navigationNames[item.id]}图标`" :upload="managed" />
+              <MediaField v-model="item.activeImage" :label="`${navigationNames[item.id]}选中图标`" :upload="managed" />
+            </div>
+          </div>
+          <div v-if="availableNav.length" class="editor-section-heading">
+            <label class="field"><span>选一个入口</span><select v-model="newNav"><option value="">请选择</option><option v-for="id in availableNav" :key="id" :value="id">{{ navigationNames[id] }}</option></select></label>
+            <button class="button button-secondary small-button" type="button" :disabled="!newNav" @click="addNav"><Plus :size="16" /> 添加入口</button>
+          </div>
+        </section>
+
         <section id="editor-categories" class="editor-section">
           <div class="editor-section-heading"><h2>服务分类</h2><button type="button" class="button button-secondary small-button" @click="append(draft.categories, 'category', { title: '', description: '', icon: 'team', image: '', children: [] })"><Plus :size="16" /> 添加分类</button></div>
           <details v-for="(category, index) in draft.categories" :key="category.id" class="editor-item" :open="category.id === activeEntry">
@@ -311,12 +399,12 @@ function addPost() {
                 <EditorField v-model="category.title" label="分类名称" />
                 <label class="field"><span>分类图标</span><select v-model="category.icon"><option v-for="(label, key) in categoryIcons" :key="key" :value="key">{{ label }}</option></select></label>
                 <EditorField v-model="category.description" label="分类简介" class="full-field" />
-                <EditorField v-model="category.image" label="分类图片地址" class="full-field" />
+                <MediaField v-model="category.image" label="分类图片地址" class="full-field" :upload="managed" />
               </div>
               <div class="editor-subsection">
                 <div class="editor-section-heading"><h3>子分类</h3><button type="button" class="button button-quiet small-button" @click="append(category.children, 'subcategory', { title: '', image: '' }, false)"><Plus :size="15" /> 添加子分类</button></div>
                 <div v-for="(child, childIndex) in category.children" :key="child.id" class="nested-editor">
-                  <div class="editor-fields"><EditorField v-model="child.title" label="子分类名称" /><EditorField v-model="child.image" label="子分类图片地址" /></div>
+                  <div class="editor-fields"><EditorField v-model="child.title" label="子分类名称" /><MediaField v-model="child.image" label="子分类图片地址" :upload="managed" /></div>
                   <button type="button" class="button button-quiet small-button delete-button" @click="removeSubCategory(category, childIndex)"><Trash2 :size="15" /> 移除子分类</button>
                 </div>
               </div>
@@ -344,7 +432,8 @@ function addPost() {
                 <label class="field"><span>游戏区服（顿号分隔）</span><input :value="service.platforms.join('、')" @change="service.platforms = $event.target.value.split(/[、，,]/).map(item => item.trim()).filter(Boolean)" /></label>
                 <EditorField v-model="service.summary" label="服务简介" class="full-field" />
                 <EditorField v-model="service.description" label="服务详情" class="full-field" type="textarea" />
-                <EditorField v-model="service.image" label="服务图片地址" placeholder="/media/service.webp 或 HTTPS 地址" />
+                <MediaField v-model="service.image" label="服务图片地址" :upload="managed" />
+                <label class="check-field"><input v-model="service.enabled" type="checkbox" /> 商品上架</label>
                 <label class="field"><span>服务卡片配色</span><select v-model="service.tone"><option v-for="(label, key) in serviceTones" :key="key" :value="key">{{ label }}</option></select></label>
                 <label v-if="draft.theme.style === 'classic'" class="check-field full-field"><input v-model="service.featured" type="checkbox" /> 在首页热门服务显示</label>
               </div>
@@ -386,7 +475,7 @@ function addPost() {
                 <EditorField v-model="member.name" label="队友昵称" />
                 <EditorField v-model="member.role" label="队友身份" />
                 <EditorField v-model="member.group" label="打手分组" />
-                <EditorField v-model="member.image" label="头像地址" placeholder="/media/avatar.webp 或 HTTPS 地址" />
+                <MediaField v-model="member.image" label="头像地址" :upload="managed" />
                 <label class="check-field"><input v-model="member.available" type="checkbox" /> 目前可预约</label>
                 <EditorField v-model="member.bio" label="队友介绍" type="textarea" class="full-field" />
                 <fieldset class="full-field editor-check-list"><legend>擅长方向</legend><label v-for="category in draft.categories" :key="category.id" class="check-field"><input v-model="member.categoryIds" type="checkbox" :value="category.id" /> {{ category.title }}</label></fieldset>
@@ -399,6 +488,8 @@ function addPost() {
         <section id="editor-checkout" class="editor-section">
           <h2>下单表单</h2>
           <div class="editor-fields">
+            <label class="check-field"><input v-model="draft.checkout.enabled" type="checkbox" /> 接受新订单</label>
+            <label v-if="managed" class="check-field"><input v-model="draft.checkout.requireLogin" type="checkbox" /> 下单前必须登录</label>
             <EditorField v-model="draft.checkout.gameIdLabel" label="游戏编号字段" />
             <EditorField v-model="draft.checkout.gameIdPlaceholder" label="游戏编号输入提示" />
             <EditorField v-model="draft.checkout.platformLabel" label="区服字段" />
@@ -416,6 +507,7 @@ function addPost() {
               <div class="editor-fields">
                 <EditorField v-model="post.title" label="动态标题" />
                 <EditorField v-model="post.date" label="发布日期" type="date" />
+                <label class="check-field"><input v-model="post.official" type="checkbox" /> 在官方消息中显示</label>
                 <EditorField v-model="post.summary" label="动态摘要" class="full-field" />
                 <EditorField v-model="post.body" label="动态正文" type="textarea" :rows="5" class="full-field" />
               </div>
@@ -424,8 +516,8 @@ function addPost() {
           </details>
         </section>
 
-        <button type="button" class="button button-quiet restore-button" :disabled="!hasLocalPreview && !dirty" @click="reset"><RotateCcw :size="16" /> 恢复项目配置</button>
+        <button v-if="!managed" type="button" class="button button-quiet restore-button" :disabled="!hasLocalPreview && !dirty" @click="reset"><RotateCcw :size="16" /> 恢复项目配置</button>
       </div>
-    </div>
+    </fieldset>
   </div>
 </template>

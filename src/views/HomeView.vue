@@ -11,7 +11,7 @@ const currentSlide = ref(0);
 const visibleBlocks = computed(() => content.value.home.sections.filter(block => block.visible));
 const slide = computed(() => content.value.home.slides[currentSlide.value]);
 const announcement = computed(() => content.value.club.announcement);
-const featuredServices = computed(() => content.value.services.filter(service => service.featured));
+const featuredServices = computed(() => content.value.services.filter(service => service.enabled && service.featured));
 const recentPosts = computed(() => [...content.value.posts].sort((first, second) => second.date.localeCompare(first.date)).slice(0, 3));
 const categoryMap = computed(() => new Map(content.value.categories.map(category => [category.id, category])));
 
