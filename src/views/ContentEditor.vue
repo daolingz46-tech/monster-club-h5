@@ -496,6 +496,8 @@ function addPost() {
             <EditorField v-model="draft.checkout.noteLabel" label="备注字段" />
             <EditorField v-model="draft.checkout.notePlaceholder" label="备注输入提示" />
             <EditorField v-model="draft.checkout.notice" label="下单须知" type="textarea" class="full-field" :rows="5" />
+            <EditorField v-if="managed" v-model="draft.checkout.paymentInstructions" label="收款说明" type="textarea" class="full-field" :rows="4" placeholder="填写收款方式、收款人和付款备注要求。发布后买家可在订单详情查看。" />
+            <MediaField v-if="managed" v-model="draft.checkout.paymentQr" label="收款二维码" class="full-field" upload />
           </div>
         </section>
 

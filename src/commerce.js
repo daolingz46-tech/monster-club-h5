@@ -1,4 +1,5 @@
 export const orderStatuses = {
+  unpaid: '待付款',
   pending: '待接单',
   accepted: '已接单',
   serving: '服务中',
@@ -7,7 +8,8 @@ export const orderStatuses = {
 };
 
 export const nextOrderStatuses = {
-  pending: ['accepted', 'cancelled'],
+  unpaid: ['pending', 'cancelled'],
+  pending: ['serving', 'cancelled'],
   accepted: ['serving', 'cancelled'],
   serving: ['completed', 'cancelled'],
   completed: [],

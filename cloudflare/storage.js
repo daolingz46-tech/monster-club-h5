@@ -2,15 +2,17 @@ import { HttpError } from '../server/http.js';
 
 export function sqliteAdapter(storage) {
   const { sql } = storage;
+  const sqliteValue = value => ArrayBuffer.isView(value) ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value;
   return {
     exec: query => sql.exec(query),
     transactionSync: operation => storage.transactionSync(operation),
     prepare(query) {
+      const exec = (...values) => sql.exec(query, ...values.map(sqliteValue));
       return {
-        all: (...values) => sql.exec(query, ...values).toArray(),
-        get: (...values) => sql.exec(query, ...values).toArray()[0],
+        all: (...values) => exec(...values).toArray(),
+        get: (...values) => exec(...values).toArray()[0],
         run: (...values) => {
-          sql.exec(query, ...values).toArray();
+          exec(...values).toArray();
           return sql.exec('SELECT changes() AS changes, last_insert_rowid() AS lastInsertRowid').one();
         },
       };

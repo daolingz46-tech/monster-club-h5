@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createStorefront } from './index.js';
+import { openDatabase } from './sqlite.js';
 
 async function fixture(t) {
   const root = realpathSync(tmpdir());
@@ -67,7 +68,7 @@ async function fixture(t) {
     return { client, password };
   }
 
-  return { browser, manager, post, origin, restart: async () => { await stop(); origin = await start(); } };
+  return { browser, manager, post, origin, dataDir, restart: async () => { await stop(); origin = await start(); } };
 }
 
 test('administrator saves a private draft, publishes it, and retains it after restart', async t => {
@@ -94,6 +95,8 @@ test('administrator saves a private draft, publishes it, and retains it after re
   assert.match(uploaded.data.url, /^\/media\/uploads\/[a-f0-9]{64}\.png$/);
   draft.club.logo = uploaded.data.url;
   draft.navigation[0].activeImage = uploaded.data.url;
+  draft.checkout.paymentInstructions = '转账时请填写订单号。';
+  draft.checkout.paymentQr = uploaded.data.url;
   assert.equal((await client('/api/admin/media', { method: 'POST', body: Buffer.from('<svg></svg>') })).status, 415);
 
   const saved = await client('/api/admin/site', { method: 'PUT', body: { draft, version } });
@@ -108,6 +111,8 @@ test('administrator saves a private draft, publishes it, and retains it after re
   assert.equal(next.data.club.logo, uploaded.data.url);
   assert.equal(next.data.club.recruitment.url, 'https://recruit.example/');
   assert.equal(next.data.navigation[0].activeImage, uploaded.data.url);
+  assert.equal(next.data.checkout.paymentInstructions, '转账时请填写订单号。');
+  assert.equal(next.data.checkout.paymentQr, uploaded.data.url);
   assert.equal(next.data.posts.find(post => post.id === 'official-test').official, true);
   assert.equal(next.data.home.sections.find(section => section.id === 'banner').visible, false);
   assert.equal((await publicUser('/api/site-config', { headers: { 'If-None-Match': next.headers.get('etag') } })).status, 304);
@@ -158,7 +163,7 @@ test('an open event stream receives the published release without receiving the 
   }
 });
 
-test('orders use published prices and idempotency, scope conversations, and support fulfilment and feedback', async t => {
+test('paid orders follow the proof workflow, restrict evidence and preserve the order after restart', async t => {
   const { browser, manager, post, restart } = await fixture(t);
   const buyer = browser();
   const outsider = browser();
@@ -173,22 +178,76 @@ test('orders use published prices and idempotency, scope conversations, and supp
   const [first, duplicate] = await Promise.all([post(buyer, '/api/orders', input), post(buyer, '/api/orders', input)]);
   assert.equal(first.data.id, duplicate.data.id);
   assert.equal(first.data.totalCents, plan.priceCents * 2);
+  assert.equal(first.data.status, 'unpaid');
+  assert.equal(first.data.paymentStatus, 'unpaid');
+  assert.equal(first.data.canCancel, true);
   const id = first.data.id;
+  const path = `/api/orders/${id}`;
+  const adminPath = `/api/admin/orders/${id}`;
+  const action = (version, value, assigneeId) => client(adminPath, { method: 'PATCH', body: { version, action: value, assigneeId } });
+  const image = readFileSync(new URL('../public/media/club-original-logo.png', import.meta.url));
   assert.equal((await buyer('/api/orders')).data.items.length, 1);
+  assert.deepEqual((await buyer('/api/orders?status=unpaid')).data.items.map(order => order.id), [id]);
   assert.equal((await outsider(`/api/orders/${id}`)).status, 404);
   assert.equal((await post(outsider, `/api/orders/${id}/messages`, { body: '另一位访客' })).status, 404);
   assert.equal((await post(outsider, '/api/feedback', { orderId: id, body: '无法关联此订单' })).status, 404);
 
   const adminOrders = await client('/api/admin/orders');
   assert.equal(adminOrders.data.items[0].id, id);
-  assert.equal((await client(`/api/admin/orders/${id}`, { method: 'PATCH', body: { version: 1, status: 'completed' } })).status, 422);
-  const accepted = await client(`/api/admin/orders/${id}`, { method: 'PATCH', body: { version: 1, status: 'accepted', assigneeId: config.members[0].id } });
-  assert.equal(accepted.data.status, 'accepted');
+  assert.deepEqual(adminOrders.data.items[0].availableActions, ['confirm-payment', 'cancel']);
+  assert.equal((await action(1, 'complete')).status, 422);
+  assert.equal((await action(1, 'confirm-acceptance')).status, 422);
+  assert.equal((await outsider(`${path}/payment-proof?version=1`, { method: 'POST', body: image })).status, 404);
+  assert.equal((await buyer(`${path}/payment-proof?version=1`, { method: 'POST', body: Buffer.from('<svg></svg>') })).status, 415);
+  const submitted = await post(buyer, `${path}/payment-proof?version=1`, image);
+  assert.equal(submitted.status, 200);
+  assert.equal(submitted.data.paymentStatus, 'submitted');
+  assert.equal(submitted.data.canCancel, false);
+  assert.equal(submitted.data.canUploadPaymentProof, true);
+  assert.equal((await outsider(submitted.data.paymentProof.url)).status, 404);
+  const buyerProof = await buyer(submitted.data.paymentProof.url);
+  assert.equal(buyerProof.status, 200);
+  assert.equal(buyerProof.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(buyerProof.data, image);
+  assert.equal((await buyer(submitted.data.paymentProof.url, { method: 'HEAD' })).headers.get('content-length'), String(image.length));
+  assert.equal((await buyer(`${adminPath}/proofs/payment`)).status, 401);
+  const review = await client('/api/admin/orders?status=payment-review');
+  assert.deepEqual(review.data.items.map(order => order.id), [id]);
+  assert.deepEqual((await client(review.data.items[0].paymentProof.url)).data, image);
+  assert.equal((await action(1, 'confirm-payment')).status, 409);
+  const paid = await action(submitted.data.version, 'confirm-payment');
+  assert.equal(paid.data.status, 'pending');
+  assert.equal(paid.data.paymentStatus, 'confirmed');
+  assert.ok(paid.data.paidAt);
+  assert.equal((await client('/api/admin/orders?status=payment-review')).data.items.length, 0);
+  assert.equal((await post(buyer, `${path}/payment-proof?version=${paid.data.version}`, image)).status, 422);
+  const accepted = await action(paid.data.version, 'confirm-acceptance', config.members[0].id);
+  assert.equal(accepted.data.status, 'serving');
   assert.equal(accepted.data.assignee, config.members[0].name);
-  assert.deepEqual((await buyer('/api/orders?status=accepted')).data.items.map(order => order.id), [id]);
+  assert.equal(accepted.data.canUploadAcceptanceProof, true);
+  assert.deepEqual((await buyer('/api/orders?status=serving')).data.items.map(order => order.id), [id]);
   assert.equal((await buyer('/api/orders?status=pending')).data.items.length, 0);
   assert.equal((await post(buyer, `/api/orders/${id}/cancel`)).status, 409);
-  assert.equal((await client(`/api/admin/orders/${id}`, { method: 'PATCH', body: { version: 1, status: 'serving' } })).status, 409);
+  assert.equal((await action(accepted.data.version, 'mark-accepted')).status, 422);
+  const screenshot = await post(client, `${adminPath}/acceptance-proof?version=${accepted.data.version}`, image);
+  assert.equal(screenshot.status, 200);
+  assert.equal((await buyer(path)).data.acceptanceProof, null);
+  await post(buyer, '/api/orders', { ...input, requestId: randomUUID() });
+  const buyerOrders = (await buyer('/api/orders')).data.items;
+  assert.equal(buyerOrders.length, 2);
+  assert.ok(buyerOrders.every(order => !Object.hasOwn(order, 'availableActions')));
+  assert.equal(buyerOrders.find(order => order.id === id).acceptanceProof, null);
+  assert.equal((await buyer(`${path}/proofs/acceptance`)).status, 404);
+  const marked = await action(screenshot.data.version, 'mark-accepted');
+  assert.equal(marked.data.status, 'serving');
+  assert.ok(marked.data.acceptedMarkedAt);
+  assert.equal(marked.data.canUploadAcceptanceProof, false);
+  assert.equal((await post(client, `${adminPath}/acceptance-proof?version=${marked.data.version}`, image)).status, 422);
+  const buyerMarked = await buyer(path);
+  assert.deepEqual((await buyer(buyerMarked.data.acceptanceProof.url)).data, image);
+  assert.equal((await outsider(buyerMarked.data.acceptanceProof.url)).status, 404);
+  const done = await action(marked.data.version, 'complete');
+  assert.equal(done.data.status, 'completed');
   await post(buyer, `/api/orders/${id}/messages`, { body: '请确认时间' });
   await post(client, `/api/admin/orders/${id}/messages`, { body: '时间已确认' });
   assert.deepEqual((await buyer(`/api/orders/${id}/messages`)).data.items.slice(-2).map(item => item.body), ['请确认时间', '时间已确认']);
@@ -199,8 +258,36 @@ test('orders use published prices and idempotency, scope conversations, and supp
   assert.equal((await buyer('/api/feedback')).data.items[0].reply, '已处理该问题');
   assert.equal((await outsider('/api/feedback')).data.items.length, 0);
   await restart();
-  assert.equal((await buyer(`/api/orders/${id}`)).data.status, 'accepted');
+  assert.equal((await buyer(`/api/orders/${id}`)).data.status, 'completed');
+  assert.deepEqual((await buyer(buyerMarked.data.acceptanceProof.url)).data, image);
   assert.equal((await buyer('/api/feedback')).data.items[0].reply, '已处理该问题');
+});
+
+test('legacy active orders retain their status and require an explicit payment confirmation', async t => {
+  const { browser, manager, post, dataDir, restart } = await fixture(t);
+  const buyer = browser();
+  const { client } = await manager();
+  await post(buyer, '/api/session/guest');
+  const config = (await buyer('/api/site-config')).data;
+  const service = config.services.find(product => product.id === 'goods-266');
+  const plan = service.plans[0];
+  const { data: order } = await post(buyer, '/api/orders', { requestId: randomUUID(), serviceId: service.id, planId: plan.id, quantity: 1, gameId: '123456', platform: service.platforms[0], expectedTotal: plan.priceCents });
+  const legacyDb = openDatabase(dataDir);
+  try {
+    legacyDb.prepare('DELETE FROM order_workflow WHERE order_id = ?').run(order.id);
+    legacyDb.prepare("UPDATE orders SET status = 'pending' WHERE id = ?").run(order.id);
+  } finally {
+    legacyDb.close();
+  }
+  await restart();
+  const path = `/api/admin/orders/${order.id}`;
+  const { data: legacy } = await client(path);
+  assert.equal(legacy.status, 'pending');
+  assert.equal(legacy.paymentStatus, 'unknown');
+  assert.deepEqual(legacy.availableActions, ['confirm-payment', 'cancel']);
+  const receipt = await client(path, { method: 'PATCH', body: { version: legacy.version, action: 'confirm-payment' } });
+  assert.equal(receipt.data.status, 'pending');
+  assert.equal(receipt.data.paymentStatus, 'confirmed');
 });
 
 test('login uses an expiring, single-use code and can be required for checkout', async t => {
@@ -223,7 +310,7 @@ test('login uses an expiring, single-use code and can be required for checkout',
   assert.equal((await post(buyer, '/api/auth/login', { ...input, agreed: false })).status, 422);
   assert.equal((await post(buyer, '/api/auth/login', input)).data.account.phone, '199****0000');
   assert.equal((await post(buyer, '/api/auth/login', input)).status, 401);
-  assert.equal((await post(buyer, '/api/orders', order)).data.status, 'pending');
+  assert.equal((await post(buyer, '/api/orders', order)).data.status, 'unpaid');
   assert.equal((await post(buyer, '/api/auth/logout')).status, 200);
   assert.equal((await buyer('/api/orders')).data.items.length, 0);
 });

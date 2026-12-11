@@ -6,7 +6,8 @@ import { content, refreshPublishedContent } from '../content/store.js';
 import { createOrder } from '../orders.js';
 import { backendEnabled, isConnectionFailure } from '../backend.js';
 import { account } from '../account.js';
-import { memberCanServe, orderStatuses } from '../commerce.js';
+import { memberCanServe } from '../commerce.js';
+import { orderStatusLabel, shortOrderNumber } from '../order-display.js';
 import { assetUrl, formatPrice } from '../shop.js';
 import EmptyState from '../components/EmptyState.vue';
 import EntryTopBar from '../components/EntryTopBar.vue';
@@ -118,10 +119,10 @@ function returnToService() {
     <RouterLink v-else-if="service" :to="{ name: 'service', params: { id: service.id }, query: { plan: plan?.id } }" class="back-link"><ArrowLeft :size="17" /> 服务详情</RouterLink>
     <section v-if="receipt" class="reading-panel checkout-receipt" aria-labelledby="checkout-receipt-title">
       <h1 id="checkout-receipt-title" ref="receiptHeading" tabindex="-1"><CheckCircle2 :size="22" />订单已提交</h1>
-      <p>订单号 {{ receipt.id.slice(0, 8).toUpperCase() }} · {{ orderStatuses[receipt.status] }}</p>
+      <p>订单号 {{ shortOrderNumber(receipt.id) }} · {{ orderStatusLabel(receipt) }}</p>
       <p>{{ receipt.serviceTitle }} · {{ receipt.planName }} × {{ receipt.quantity }} · ¥{{ formatPrice(receipt.totalCents) }}</p>
       <div class="checkout-receipt-actions">
-        <RouterLink :to="{ name: 'order', params: { id: receipt.id } }" class="button button-primary">查看这笔订单</RouterLink>
+        <RouterLink :to="{ name: 'order', params: { id: receipt.id } }" class="button button-primary">{{ receipt.status === 'unpaid' ? '查看收款方式' : '查看这笔订单' }}</RouterLink>
         <RouterLink :to="{ name: 'orders' }" class="button button-quiet">我的订单</RouterLink>
       </div>
     </section>
@@ -190,7 +191,7 @@ function returnToService() {
           <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
           <p v-else-if="saving" class="feedback" role="status">正在等待店铺确认，请稍候。</p>
           <button type="submit" class="button button-primary" :disabled="saving">{{ saving ? '提交中…' : reference || backendEnabled ? '提交订单' : '提交演示订单' }} <ArrowRight v-if="!reference" :size="17" /></button>
-          <p v-if="reference" class="reference-order-demo">{{ backendEnabled ? '提交后由俱乐部接单' : '本地演示订单' }}</p>
+          <p v-if="reference" class="reference-order-demo">{{ backendEnabled ? '提交后查看收款方式' : '本地演示订单' }}</p>
         </aside>
       </form>
     </template>

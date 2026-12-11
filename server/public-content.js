@@ -34,6 +34,6 @@ export function publicContent(value) {
     })),
     members: rows(members, 'id name role group bio categoryIds available image'),
     posts: rows(posts, 'id title summary body date official'),
-    checkout: pick(checkout, 'enabled requireLogin notice gameIdLabel gameIdPlaceholder platformLabel noteLabel notePlaceholder'),
+    checkout: pick(checkout, 'enabled requireLogin notice gameIdLabel gameIdPlaceholder platformLabel noteLabel notePlaceholder paymentInstructions paymentQr'),
   };
 }

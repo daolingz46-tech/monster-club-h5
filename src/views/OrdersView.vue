@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2 } from '@lucide/vue';
 import { cancelOrder, loadOrders, orderPage, orders } from '../orders.js';
 import { backendEnabled } from '../backend.js';
 import { orderStatuses } from '../commerce.js';
+import { orderStatusLabel, shortOrderNumber } from '../order-display.js';
 import { formatPrice } from '../shop.js';
 import EmptyState from '../components/EmptyState.vue';
 
@@ -61,7 +62,7 @@ async function cancel(id) {
 <template>
   <div class="page-stack orders-page">
     <header class="page-heading"><h1>我的订单</h1><p v-if="!backendEnabled">查看此浏览器里保存的演示订单。</p></header>
-    <p v-if="justCreated" class="feedback success" role="status"><CheckCircle2 :size="19" /> {{ backendEnabled ? '订单已提交，等待俱乐部接单。' : '演示订单已生成。' }}</p>
+    <p v-if="justCreated" class="feedback success" role="status"><CheckCircle2 :size="19" /> {{ backendEnabled ? '订单已提交。' : '演示订单已生成。' }}</p>
     <p v-if="feedback" class="feedback" :class="{ error: failed }" :role="failed ? 'alert' : 'status'">{{ feedback }}</p>
     <section v-if="loadError" class="reading-panel">
       <p class="feedback error" role="alert">订单加载失败。{{ loadError }}{{ visibleOrders.length ? ' 下方为上次加载的数据。' : '' }}</p>
@@ -72,14 +73,14 @@ async function cancel(id) {
     </div>
     <div v-if="visibleOrders.length" class="order-list">
       <article v-for="order in visibleOrders" :key="order.id" class="order-card" :class="{ highlighted: order.id === route.query.created }">
-        <header><span>订单 {{ order.id.slice(0, 8).toUpperCase() }}</span><span class="status-tag" :class="{ active: order.status === 'pending' }">{{ filters[order.status] }}</span></header>
+        <header><span>订单 {{ shortOrderNumber(order.id) }}</span><span class="status-tag" :class="{ active: order.status === 'pending' }">{{ backendEnabled ? orderStatusLabel(order) : filters[order.status] }}</span></header>
         <div class="order-main"><div><h2>{{ order.serviceTitle }}</h2><p>{{ order.planName }} × {{ order.quantity }}</p></div><span class="price"><small>¥</small>{{ formatPrice(order.totalCents) }}</span></div>
         <p v-if="order.platform" class="order-note">游戏区服 · {{ order.platform }}</p>
         <p v-if="order.preferredMember" class="order-note">意向队友 · {{ order.preferredMember }}</p>
         <p v-if="order.assignee" class="order-note">接单打手 · {{ order.assignee }}</p>
         <p v-if="order.addons?.length" class="order-note">附加服务 · {{ order.addons.map(addon => addon.name).join('、') }}</p>
         <p v-if="order.note" class="order-note">备注 · {{ order.note }}</p>
-        <footer><time :datetime="order.createdAt">{{ dateFormat.format(new Date(order.createdAt)) }}</time><RouterLink v-if="backendEnabled" :to="{ name: 'order', params: { id: order.id } }" class="button button-quiet">订单会话</RouterLink><button v-if="order.status === 'pending'" class="button button-quiet" type="button" :disabled="busy" @click="cancel(order.id)">取消订单</button></footer>
+        <footer><time :datetime="order.createdAt">{{ dateFormat.format(new Date(order.createdAt)) }}</time><RouterLink v-if="backendEnabled" :to="{ name: 'order', params: { id: order.id } }" class="button button-quiet">{{ order.status === 'unpaid' && order.paymentStatus !== 'submitted' ? '付款与凭证' : '订单详情' }}</RouterLink><button v-if="backendEnabled ? order.canCancel : order.status === 'pending'" class="button button-quiet" type="button" :disabled="busy" @click="cancel(order.id)">取消订单</button></footer>
       </article>
     </div>
     <EmptyState v-else-if="loaded && !busy && !loadError" title="这个状态下暂无订单">

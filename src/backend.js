@@ -32,7 +32,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
       });
       result = await response.json();
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (signal?.aborted && error.name !== 'TimeoutError') throw error;
       if (error.name === 'TimeoutError') throw new ApiError('连接店铺超时，请重试。', 0, 'request_timeout');
       if (error.name === 'SyntaxError' && response) {
         throw new ApiError('店铺暂时无法返回结果，请重试。', response.status, 'invalid_response');

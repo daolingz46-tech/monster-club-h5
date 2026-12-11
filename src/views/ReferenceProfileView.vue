@@ -9,8 +9,8 @@ import { clearOrders } from '../orders.js';
 const openSupport = inject('openSupport');
 const logoutError = ref('');
 const steps = backendEnabled ? [
+  { label: '待付款', status: 'unpaid', icon: CreditCard },
   { label: '待接单', status: 'pending', icon: ClipboardList },
-  { label: '已接单', status: 'accepted', icon: Hourglass },
   { label: '服务中', status: 'serving', icon: Headphones },
   { label: '已结单', status: 'completed', icon: CheckCircle2 },
   { label: '已取消', status: 'cancelled', icon: RotateCcw },

@@ -86,7 +86,7 @@ export class ClubStore extends DurableObject {
 
       const headers = new Headers({ ...noCache, 'X-Content-Type-Options': 'nosniff' });
       const result = await this.api(nodeRequest(request), cookies(headers), url);
-      return Response.json(result, { headers });
+      return result instanceof Response ? result : Response.json(result, { headers });
     } catch (error) {
       if (error instanceof HttpError) return Response.json({ error: error.message, code: error.code }, { status: error.status, headers: noCache });
       console.error('请求处理失败', error.code || error.name, url.pathname);

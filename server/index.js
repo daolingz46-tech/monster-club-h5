@@ -150,7 +150,12 @@ export function createStorefront(options = {}) {
         response.writeHead(200, { ...headers, ETag: siteTag(site.release_version, site.published_at) }).end(site.published);
         return;
       }
-      sendJson(response, await api(request, response, url));
+      const result = await api(request, response, url);
+      if (result instanceof Response) {
+        const body = result.body ? Buffer.from(await result.arrayBuffer()) : undefined;
+        response.writeHead(result.status, Object.fromEntries(result.headers));
+        response.end(body);
+      } else sendJson(response, result);
     } catch (error) {
       if (response.headersSent) { response.destroy(); return; }
       if (error instanceof HttpError) sendJson(response, { error: error.message, code: error.code }, error.status);

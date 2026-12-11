@@ -59,6 +59,30 @@ export function initializeDatabase(db, defaults) {
     CREATE INDEX IF NOT EXISTS order_owner ON orders(buyer_id, created_at);
     CREATE INDEX IF NOT EXISTS order_status ON orders(status, created_at);
 
+    CREATE TABLE IF NOT EXISTS order_workflow (
+      order_id TEXT PRIMARY KEY REFERENCES orders(id),
+      paid_at TEXT,
+      accepted_marked_at TEXT
+    ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS order_proofs (
+      order_id TEXT NOT NULL REFERENCES orders(id),
+      kind TEXT NOT NULL CHECK (kind IN ('payment', 'acceptance')),
+      mime_type TEXT NOT NULL,
+      size INTEGER NOT NULL CHECK (size > 0),
+      uploaded_at TEXT NOT NULL,
+      PRIMARY KEY (order_id, kind)
+    ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS order_proof_parts (
+      order_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      data BLOB NOT NULL,
+      PRIMARY KEY (order_id, kind, position),
+      FOREIGN KEY (order_id, kind) REFERENCES order_proofs(order_id, kind) ON DELETE CASCADE
+    ) STRICT;
+
     CREATE TABLE IF NOT EXISTS messages (
       id INTEGER PRIMARY KEY,
       order_id TEXT NOT NULL REFERENCES orders(id),

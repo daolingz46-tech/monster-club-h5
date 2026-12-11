@@ -1,12 +1,12 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import { ArrowUpRight, ClipboardList, LogOut, MessageSquare, PanelsTopLeft, Shield } from '@lucide/vue';
 import { api, backendEnabled } from '../backend.js';
 import ContentEditor from './ContentEditor.vue';
 import AdminOperations from './AdminOperations.vue';
 
 const session = ref(null);
-const tab = ref('content');
+const tab = ref('orders');
 const username = ref('');
 const password = ref('');
 const setupToken = ref('');
@@ -16,8 +16,8 @@ const error = ref('');
 const notice = ref('');
 const busy = ref(false);
 const tabs = [
-  { id: 'content', label: '店铺内容', icon: PanelsTopLeft },
   { id: 'orders', label: '订单管理', icon: ClipboardList },
+  { id: 'content', label: '店铺内容', icon: PanelsTopLeft },
   { id: 'feedback', label: '售后反馈', icon: MessageSquare },
   { id: 'security', label: '管理员账号', icon: Shield },
 ];
@@ -42,11 +42,17 @@ async function authenticate() {
       method: 'POST', body: { username: username.value.trim(), password: password.value, setupToken: setupToken.value },
     });
     session.value = { ...session.value, needsSetup: false, admin: result.admin };
-    tab.value = 'content';
+    tab.value = 'orders';
     password.value = '';
     setupToken.value = '';
   } catch (failure) { error.value = failure.message; }
   finally { busy.value = false; }
+}
+
+async function openPaymentSettings() {
+  tab.value = 'content';
+  await nextTick();
+  document.getElementById('editor-checkout')?.scrollIntoView({ block: 'start' });
 }
 
 async function logout() {
@@ -105,7 +111,7 @@ async function changePassword() {
         <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="tab = item.id"><component :is="item.icon" :size="17" />{{ item.label }}</button>
       </nav>
       <ContentEditor v-show="tab === 'content'" managed />
-      <AdminOperations v-if="tab === 'orders' || tab === 'feedback'" :key="tab" :mode="tab" />
+      <AdminOperations v-if="tab === 'orders' || tab === 'feedback'" :key="tab" :mode="tab" @payment-settings="openPaymentSettings" />
       <form v-if="tab === 'security'" class="reading-panel admin-login" @submit.prevent="changePassword">
         <h2>修改管理员密码</h2>
         <label class="field"><span>原密码</span><input v-model="currentPassword" type="password" maxlength="128" autocomplete="current-password" required /></label>

@@ -257,6 +257,10 @@ export function validateContent(config) {
   config.checkout ??= { notice: '', gameIdLabel: '数字编码ID', gameIdPlaceholder: '请输入数字编码ID', platformLabel: '游戏区服', noteLabel: '下单备注', notePlaceholder: '选填' };
   object(config.checkout, '下单表单');
   fields(config.checkout, { notice: '下单须知', gameIdLabel: '游戏编号字段', gameIdPlaceholder: '游戏编号提示', platformLabel: '区服字段', noteLabel: '备注字段', notePlaceholder: '备注提示' }, ['notice', 'gameIdPlaceholder', 'notePlaceholder']);
+  config.checkout.paymentInstructions ??= '';
+  config.checkout.paymentQr ??= '';
+  requireValue(typeof config.checkout.paymentInstructions === 'string' && config.checkout.paymentInstructions.length <= 2000, '付款说明最多 2000 个字符。');
+  media(config.checkout.paymentQr, '收款码');
   config.checkout.enabled ??= true;
   config.checkout.requireLogin ??= false;
   requireValue(typeof config.checkout.enabled === 'boolean' && typeof config.checkout.requireLogin === 'boolean', '下单开关或登录设置无效。');
