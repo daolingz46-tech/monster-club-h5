@@ -204,6 +204,10 @@ select option { background: var(--surface); color: var(--text); }
 .booking-panel { position: sticky; top: calc(var(--header-height) + 18px); }
 .booking-actions { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; }
 .booking-actions .button, .checkout-total .button { min-height: 46px; }
+.checkout-fields { margin: 0; border: 0; padding: 0; min-inline-size: 0; }
+.checkout-receipt h1 { display: flex; align-items: center; gap: 8px; font-size: clamp(20px, 4vw, 28px); }
+.checkout-receipt p { overflow-wrap: anywhere; }
+.checkout-receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .long-text { color: var(--muted); font-size: 15px; line-height: 1.86; white-space: pre-wrap; }
 .choice-list { display: grid; gap: 8px; }
 .choice-card { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); cursor: pointer; }

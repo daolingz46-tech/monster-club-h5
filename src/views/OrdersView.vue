@@ -15,23 +15,31 @@ const routeFilter = () => typeof route.query.status === 'string' && Object.hasOw
 const filter = ref(routeFilter());
 const busy = ref(false);
 const failed = ref(false);
-const visibleOrders = computed(() => orders.value.filter(order => filter.value === 'all' || order.status === filter.value));
+const loadError = ref('');
+const loaded = ref(!backendEnabled);
+const visibleOrders = computed(() => loaded.value ? orders.value.filter(order => filter.value === 'all' || order.status === filter.value) : []);
 const justCreated = computed(() => orders.value.some(order => order.id === route.query.created));
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 let lastLoad = 0;
+let requestedPage = 1;
 
 async function load(page = 1) {
   if (!backendEnabled) return;
   const operation = ++lastLoad;
+  requestedPage = page;
   busy.value = true;
-  try { await loadOrders(page, filter.value === 'all' ? '' : filter.value); }
-  catch (error) { if (operation === lastLoad) { failed.value = true; feedback.value = error.message; } }
+  try {
+    await loadOrders(page, filter.value === 'all' ? '' : filter.value);
+    if (operation === lastLoad) { loaded.value = true; loadError.value = ''; }
+  } catch (error) { if (operation === lastLoad) loadError.value = error.message; }
   finally { if (operation === lastLoad) busy.value = false; }
 }
 
 watch(() => route.query.status, () => { filter.value = routeFilter(); });
 watch(filter, () => {
   feedback.value = '';
+  loadError.value = '';
+  loaded.value = !backendEnabled;
   load();
 }, { immediate: true });
 
@@ -55,6 +63,10 @@ async function cancel(id) {
     <header class="page-heading"><h1>我的订单</h1><p v-if="!backendEnabled">查看此浏览器里保存的演示订单。</p></header>
     <p v-if="justCreated" class="feedback success" role="status"><CheckCircle2 :size="19" /> {{ backendEnabled ? '订单已提交，等待俱乐部接单。' : '演示订单已生成。' }}</p>
     <p v-if="feedback" class="feedback" :class="{ error: failed }" :role="failed ? 'alert' : 'status'">{{ feedback }}</p>
+    <section v-if="loadError" class="reading-panel">
+      <p class="feedback error" role="alert">订单加载失败。{{ loadError }}{{ visibleOrders.length ? ' 下方为上次加载的数据。' : '' }}</p>
+      <button type="button" class="button button-secondary" :disabled="busy" @click="load(requestedPage)">{{ busy ? '正在重试…' : '重新加载订单' }}</button>
+    </section>
     <div class="filter-chips" aria-label="订单状态">
       <button v-for="(label, key) in filters" :key="key" type="button" class="filter-chip" :aria-pressed="filter === key" :disabled="busy" @click="filter = key">{{ label }}</button>
     </div>
@@ -70,10 +82,10 @@ async function cancel(id) {
         <footer><time :datetime="order.createdAt">{{ dateFormat.format(new Date(order.createdAt)) }}</time><RouterLink v-if="backendEnabled" :to="{ name: 'order', params: { id: order.id } }" class="button button-quiet">订单会话</RouterLink><button v-if="order.status === 'pending'" class="button button-quiet" type="button" :disabled="busy" @click="cancel(order.id)">取消订单</button></footer>
       </article>
     </div>
-    <EmptyState v-else-if="!busy" title="这个状态下暂无订单">
+    <EmptyState v-else-if="loaded && !busy && !loadError" title="这个状态下暂无订单">
       <RouterLink :to="{ name: 'services' }" class="button button-primary">去挑选服务 <ArrowRight :size="17" /></RouterLink>
     </EmptyState>
-    <p v-else role="status" class="feedback">正在读取订单…</p>
+    <p v-else-if="!loadError" role="status" class="feedback">正在读取订单…</p>
     <div v-if="backendEnabled && (orderPage.page > 1 || orderPage.more)" class="admin-paging">
       <button type="button" class="button button-quiet" :disabled="busy || orderPage.page <= 1" @click="load(orderPage.page - 1)">上一页</button>
       <span>第 {{ orderPage.page }} 页</span>

@@ -1,12 +1,12 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, ArrowRight, Minus, Plus } from '@lucide/vue';
+import { ArrowLeft, ArrowRight, CheckCircle2, Minus, Plus } from '@lucide/vue';
 import { content, refreshPublishedContent } from '../content/store.js';
 import { createOrder } from '../orders.js';
-import { backendEnabled } from '../backend.js';
+import { backendEnabled, isConnectionFailure } from '../backend.js';
 import { account } from '../account.js';
-import { memberCanServe } from '../commerce.js';
+import { memberCanServe, orderStatuses } from '../commerce.js';
 import { assetUrl, formatPrice } from '../shop.js';
 import EmptyState from '../components/EmptyState.vue';
 import EntryTopBar from '../components/EntryTopBar.vue';
@@ -21,7 +21,13 @@ const gameId = ref('');
 const platform = ref('');
 const saving = ref(false);
 const error = ref('');
-let requestId;
+const uncertain = ref(false);
+const receipt = ref(null);
+const receiptHeading = ref(null);
+const missingField = ref('');
+const gameIdField = ref(null);
+const platformField = ref(null);
+let attempt;
 const service = computed(() => content.value.services.find(item => item.enabled && item.id === route.params.id));
 const plan = computed(() => service.value?.plans.find(item => item.id === route.query.plan) ?? service.value?.plans[0]);
 const eligibleMembers = computed(() => content.value.members.filter(member => memberCanServe(member, service.value, content.value.theme.style)));
@@ -32,9 +38,11 @@ const reference = computed(() => content.value.theme.style === 'reference');
 const showOrderFields = computed(() => reference.value || backendEnabled);
 const needsLogin = computed(() => backendEnabled && content.value.checkout.requireLogin && !account.value);
 
-watch(() => [route.params.id, route.query.plan, quantity.value, memberId.value, addonIds.value.join(','), note.value, gameId.value, platform.value], () => { requestId = undefined; });
+watch([gameId, platform], () => {
+  if (missingField.value) { missingField.value = ''; error.value = ''; }
+});
 
-watch(() => route.params.id, () => {
+watch(() => [route.params.id, route.query.plan], () => {
   quantity.value = 1;
   addonIds.value = [];
   memberId.value = '';
@@ -42,16 +50,33 @@ watch(() => route.params.id, () => {
   gameId.value = '';
   platform.value = '';
   error.value = '';
+  missingField.value = '';
+  uncertain.value = false;
+  receipt.value = null;
+  attempt = undefined;
 });
 
 async function submitOrder() {
-  if (saving.value || !service.value || !plan.value || !content.value.checkout.enabled || needsLogin.value) return;
+  if (saving.value || receipt.value || !attempt && (!service.value || !plan.value || !content.value.checkout.enabled || needsLogin.value)) return;
+  if (!attempt && reference.value && !gameId.value.trim()) {
+    missingField.value = 'gameId';
+    error.value = `请填写${content.value.checkout.gameIdLabel}。`;
+    gameIdField.value?.focus();
+    return;
+  }
+  if (!attempt && showOrderFields.value && service.value.platforms.length && !service.value.platforms.includes(platform.value)) {
+    missingField.value = 'platform';
+    error.value = `请选择${content.value.checkout.platformLabel}。`;
+    platformField.value?.focus();
+    return;
+  }
+  const submissionPath = route.fullPath;
   saving.value = true;
   error.value = '';
+  missingField.value = '';
   try {
-    requestId ??= crypto.randomUUID();
-    const order = await createOrder({
-      requestId,
+    attempt ??= {
+      requestId: crypto.randomUUID(),
       service: service.value,
       plan: plan.value,
       quantity: quantity.value,
@@ -60,10 +85,21 @@ async function submitOrder() {
       platform: platform.value,
       preferredMember: preferredMember.value,
       addons: addons.value,
-    });
-    await router.replace({ name: 'orders', query: { created: order.id } });
+    };
+    const order = await createOrder(attempt);
+    if (route.fullPath !== submissionPath) return;
+    attempt = undefined;
+    uncertain.value = false;
+    if (backendEnabled) {
+      receipt.value = order;
+      await nextTick();
+      receiptHeading.value?.focus();
+    } else await router.replace({ name: 'orders', query: { created: order.id } });
   } catch (failure) {
-    error.value = backendEnabled ? failure.message : '浏览器未能保存订单。请检查本地存储设置后重试。';
+    if (route.fullPath !== submissionPath) return;
+    uncertain.value = backendEnabled && isConnectionFailure(failure);
+    if (!uncertain.value) attempt = undefined;
+    error.value = uncertain.value ? '暂未收到店铺确认。点「重试确认」继续核对这笔订单。' : backendEnabled ? failure.message : '浏览器未能保存订单。请检查本地存储设置后重试。';
     if (['product_changed', 'price_changed', 'orders_closed'].includes(failure.code)) await refreshPublishedContent().catch(() => {});
   } finally {
     saving.value = false;
@@ -78,17 +114,36 @@ function returnToService() {
 
 <template>
   <div class="page-stack checkout-page" :class="{ 'reference-checkout': reference }">
-    <EntryTopBar v-if="reference" title="确认订单" @back="returnToService" />
+    <EntryTopBar v-if="reference" :title="receipt ? '下单结果' : '确认订单'" @back="returnToService" />
     <RouterLink v-else-if="service" :to="{ name: 'service', params: { id: service.id }, query: { plan: plan?.id } }" class="back-link"><ArrowLeft :size="17" /> 服务详情</RouterLink>
-    <EmptyState v-if="!service || !plan" title="当前服务不可预订"><RouterLink :to="{ name: 'services' }" class="button button-primary">返回服务目录</RouterLink></EmptyState>
-    <EmptyState v-else-if="!content.checkout.enabled" title="俱乐部暂时暂停接单" />
-    <EmptyState v-else-if="needsLogin" title="请先登录后下单"><RouterLink :to="{ name: 'login', query: { next: route.fullPath } }" class="button button-primary">去登录</RouterLink></EmptyState>
+    <section v-if="receipt" class="reading-panel checkout-receipt" aria-labelledby="checkout-receipt-title">
+      <h1 id="checkout-receipt-title" ref="receiptHeading" tabindex="-1"><CheckCircle2 :size="22" />订单已提交</h1>
+      <p>订单号 {{ receipt.id.slice(0, 8).toUpperCase() }} · {{ orderStatuses[receipt.status] }}</p>
+      <p>{{ receipt.serviceTitle }} · {{ receipt.planName }} × {{ receipt.quantity }} · ¥{{ formatPrice(receipt.totalCents) }}</p>
+      <div class="checkout-receipt-actions">
+        <RouterLink :to="{ name: 'order', params: { id: receipt.id } }" class="button button-primary">查看这笔订单</RouterLink>
+        <RouterLink :to="{ name: 'orders' }" class="button button-quiet">我的订单</RouterLink>
+      </div>
+    </section>
+    <EmptyState v-else-if="!uncertain && (!service || !plan)" title="当前服务不可预订"><RouterLink :to="{ name: 'services' }" class="button button-primary">返回服务目录</RouterLink></EmptyState>
+    <EmptyState v-else-if="!uncertain && !content.checkout.enabled" title="俱乐部暂时暂停接单" />
+    <EmptyState v-else-if="!uncertain && needsLogin" title="请先登录后下单"><RouterLink :to="{ name: 'login', query: { next: route.fullPath } }" class="button button-primary">去登录</RouterLink></EmptyState>
+
+    <section v-else-if="uncertain" class="reading-panel checkout-receipt" aria-labelledby="checkout-pending-title">
+      <h1 id="checkout-pending-title">等待确认下单结果</h1>
+      <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
+      <p v-if="saving" role="status">正在核对订单…</p>
+      <div class="checkout-receipt-actions">
+        <button type="button" class="button button-primary" :disabled="saving" @click="submitOrder">{{ saving ? '正在核对…' : '重试确认' }}</button>
+        <RouterLink :to="{ name: 'orders' }" class="button button-quiet">我的订单</RouterLink>
+      </div>
+    </section>
 
     <template v-else>
       <header v-if="!reference" class="page-heading"><h1>确认预订</h1><p v-if="!backendEnabled">演示预订，订单保存在当前浏览器。</p></header>
       <h1 v-else class="sr-only">确认订单</h1>
-      <form class="checkout-grid" @submit.prevent="submitOrder">
-        <div class="checkout-fields">
+      <form class="checkout-grid" novalidate @submit.prevent="submitOrder">
+        <fieldset class="checkout-fields" :disabled="saving">
           <section class="reading-panel checkout-selection">
             <img v-if="reference && service.image" class="reference-cart-image" :src="assetUrl(service.image)" alt="" />
             <div class="checkout-selection-copy"><h2>{{ service.title }}</h2><p v-if="!reference || plan.name !== service.title">{{ plan.name }}<template v-if="plan.duration"> · {{ plan.duration }}</template></p><span v-if="reference" class="reference-cart-price">￥{{ (plan.priceCents / 100).toFixed(2) }}</span></div>
@@ -112,8 +167,8 @@ function returnToService() {
           </section>
 
           <section class="reading-panel booking-fields">
-            <label v-if="showOrderFields" class="field"><span>{{ content.checkout.gameIdLabel }}</span><input v-model.trim="gameId" :placeholder="content.checkout.gameIdPlaceholder" inputmode="numeric" maxlength="40" :required="reference" /></label>
-            <label v-if="showOrderFields && service.platforms.length" class="field"><span>{{ content.checkout.platformLabel }}</span><select v-model="platform" required><option disabled value="">请选择游戏区服</option><option v-for="item in service.platforms" :key="item" :value="item">{{ item }}</option></select></label>
+            <label v-if="showOrderFields" class="field"><span>{{ content.checkout.gameIdLabel }}</span><input ref="gameIdField" v-model.trim="gameId" :placeholder="content.checkout.gameIdPlaceholder" inputmode="numeric" maxlength="40" :required="reference" :aria-invalid="missingField === 'gameId' || undefined" /></label>
+            <label v-if="showOrderFields && service.platforms.length" class="field"><span id="checkout-platform-label">{{ content.checkout.platformLabel }}</span><select ref="platformField" v-model="platform" aria-labelledby="checkout-platform-label" required :aria-invalid="missingField === 'platform' || undefined"><option disabled value="">请选择游戏区服</option><option v-for="item in service.platforms" :key="item" :value="item">{{ item }}</option></select></label>
             <label v-if="eligibleMembers.length || reference" class="field">
               <span>{{ reference ? '接单打手' : '意向队友' }}</span>
               <select v-model="memberId"><option value="">{{ reference ? '随机分配' : '由俱乐部安排' }}</option><option v-for="member in eligibleMembers" :key="member.id" :value="member.id">{{ member.name }} · {{ member.role }}</option></select>
@@ -123,7 +178,7 @@ function returnToService() {
           <section v-if="showOrderFields && content.checkout.notice" class="reading-panel" :class="{ 'reference-order-notice': reference }">
             <h2>下单须知</h2><p>{{ content.checkout.notice }}</p>
           </section>
-        </div>
+        </fieldset>
 
         <aside class="booking-panel checkout-total">
           <h2>订单金额</h2>
@@ -133,7 +188,8 @@ function returnToService() {
             <div class="total-line"><dt>合计</dt><dd class="price"><small>¥</small>{{ formatPrice(total) }}</dd></div>
           </dl>
           <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
-          <button type="submit" class="button button-primary" :disabled="saving">{{ reference || backendEnabled ? '提交订单' : '提交演示订单' }} <ArrowRight v-if="!reference" :size="17" /></button>
+          <p v-else-if="saving" class="feedback" role="status">正在等待店铺确认，请稍候。</p>
+          <button type="submit" class="button button-primary" :disabled="saving">{{ saving ? '提交中…' : reference || backendEnabled ? '提交订单' : '提交演示订单' }} <ArrowRight v-if="!reference" :size="17" /></button>
           <p v-if="reference" class="reference-order-demo">{{ backendEnabled ? '提交后由俱乐部接单' : '本地演示订单' }}</p>
         </aside>
       </form>

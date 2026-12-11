@@ -32,6 +32,7 @@
 .admin-operations-grid { display: grid; grid-template-columns: minmax(230px, .8fr) minmax(0, 1.2fr); gap: 13px; align-items: start; }
 .admin-record-detail { min-width: 0; display: grid; gap: 12px; }
 .admin-record-list { min-width: 0; align-content: start; }
+.admin-list-error { display: grid; justify-items: start; gap: 8px; }
 .admin-record-row { display: flex; min-width: 0; align-items: center; gap: 7px; width: 100%; padding: 9px; text-align: left; font-size: 14px; color: var(--text); border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .admin-record-row[aria-pressed="true"] { border-color: var(--accent-text); background: var(--surface-raised); }
 .admin-record-row > span:first-child { flex: 1; min-width: 0; display: grid; gap: 4px; }

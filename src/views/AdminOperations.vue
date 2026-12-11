@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { ChevronRight, RefreshCw } from '@lucide/vue';
 import { api } from '../backend.js';
 import { feedbackStatuses, nextOrderStatuses, orderStatuses } from '../commerce.js';
@@ -23,26 +23,66 @@ const detailBusy = ref(false);
 const messageBusy = ref(false);
 const notice = ref('');
 const error = ref('');
+const listError = ref('');
+const listLoaded = ref(false);
+const newOrderNotice = ref('');
 let pendingList = 0;
 let pendingMessages = 0;
+let requestedPage = 1;
+let orderTimer;
 const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai' });
 const members = computed(() => content.value.members);
 const orderChoices = computed(() => selected.value ? [selected.value.status, ...(nextOrderStatuses[selected.value.status] ?? [])] : []);
 
-async function load(page = 1) {
+async function load(page = 1, automatic = false) {
   const attempt = ++pendingList;
+  requestedPage = page;
   listBusy.value = true;
   try {
     const result = await api(`/admin/${props.mode}?` + new URLSearchParams({ status: status.value, page }));
-    if (attempt === pendingList) table.value = result;
+    if (attempt !== pendingList) return;
+    const previous = table.value.items[0];
+    const newest = result.items[0];
+    if (ordersMode && automatic && listLoaded.value && page === 1 && newest?.status === 'pending' && newest.id !== previous?.id && (!previous || newest.createdAt >= previous.createdAt)) {
+      newOrderNotice.value = `收到新订单 ${newest.id.slice(0, 8).toUpperCase()}，待接单。`;
+    }
+    table.value = result;
+    listLoaded.value = true;
+    listError.value = '';
   } catch (failure) {
-    if (attempt === pendingList) error.value = failure.message;
+    if (attempt === pendingList) listError.value = failure.message;
   } finally {
     if (attempt === pendingList) listBusy.value = false;
   }
 }
 
-onMounted(() => load());
+function changeFilter() {
+  table.value = { items: [], page: 1, more: false };
+  listLoaded.value = false;
+  listError.value = '';
+  newOrderNotice.value = '';
+  load();
+}
+
+function refreshOrders() {
+  if (document.visibilityState === 'visible' && !listBusy.value && !detailBusy.value && navigator.onLine !== false) load(table.value.page, true);
+}
+
+onMounted(() => {
+  load();
+  if (!ordersMode) return;
+  orderTimer = setInterval(refreshOrders, 12_000);
+  window.addEventListener('online', refreshOrders);
+  document.addEventListener('visibilitychange', refreshOrders);
+});
+
+onUnmounted(() => {
+  pendingList++;
+  pendingMessages++;
+  clearInterval(orderTimer);
+  window.removeEventListener('online', refreshOrders);
+  document.removeEventListener('visibilitychange', refreshOrders);
+});
 
 function applyRecord(record) {
   selected.value = record;
@@ -55,6 +95,7 @@ async function select(record) {
   if (detailBusy.value || messageBusy.value) return;
   error.value = '';
   notice.value = '';
+  newOrderNotice.value = '';
   messageBody.value = '';
   messages.value = [];
   moreMessages.value = false;
@@ -118,10 +159,16 @@ async function sendMessage() {
       <div class="reading-panel admin-record-list">
         <div class="admin-record-heading">
           <h2>{{ ordersMode ? '店铺订单' : '收到的反馈' }}</h2>
-          <button type="button" class="icon-button" aria-label="刷新列表" :disabled="listBusy" @click="load(table.page)"><RefreshCw :size="17" /></button>
+          <button type="button" class="icon-button" aria-label="刷新列表" :disabled="listBusy" @click="load(requestedPage)"><RefreshCw :size="17" /></button>
         </div>
-        <label class="field"><span>状态筛选</span><select v-model="status" @change="load()"><option value="">全部</option><option v-for="(label, id) in states" :key="id" :value="id">{{ label }}</option></select></label>
-        <p v-if="!table.items.length" class="admin-empty">{{ listBusy ? '正在读取…' : ordersMode ? '暂无订单' : '暂无反馈' }}</p>
+        <p v-if="newOrderNotice" class="feedback success" role="status">{{ newOrderNotice }}</p>
+        <label class="field"><span>状态筛选</span><select v-model="status" @change="changeFilter"><option value="">全部</option><option v-for="(label, id) in states" :key="id" :value="id">{{ label }}</option></select></label>
+        <div v-if="listError" class="admin-list-error">
+          <p class="feedback error" role="alert">{{ ordersMode ? '订单列表加载失败。' : '反馈列表加载失败。' }}{{ listError }}{{ table.items.length ? ' 下方为上次加载的数据。' : '' }}</p>
+          <button type="button" class="button button-secondary" :disabled="listBusy" @click="load(requestedPage)">{{ listBusy ? '正在重试…' : '重新加载列表' }}</button>
+        </div>
+        <p v-else-if="!listLoaded" class="admin-empty" role="status">正在读取…</p>
+        <p v-else-if="!table.items.length" class="admin-empty">{{ ordersMode ? '暂无订单' : '暂无反馈' }}</p>
         <button v-for="record in table.items" :key="record.id" type="button" class="admin-record-row" :aria-pressed="selected?.id === record.id" @click="select(record)">
           <span><strong>{{ ordersMode ? record.serviceTitle : record.body }}</strong><small>{{ date.format(new Date(record.createdAt)) }}</small></span>
           <span class="status-tag">{{ states[record.status] }}</span><ChevronRight :size="15" />
