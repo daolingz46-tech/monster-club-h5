@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { Volume2, X } from '@lucide/vue';
 import { content } from '../content/store.js';
 import { assetUrl, compactAssetUrl, previewAssetUrl } from '../shop.js';
-import { useCatalog } from '../useCatalog.js';
+import { sortOptions, useCatalog } from '../useCatalog.js';
 import ReferenceSearch from '../components/ReferenceSearch.vue';
 import ReferenceCatalogFilters from '../components/ReferenceCatalogFilters.vue';
 import ReferenceProductGrid from '../components/ReferenceProductGrid.vue';
@@ -13,6 +13,7 @@ import PostRow from '../components/PostRow.vue';
 const router = useRouter();
 const route = useRoute();
 const keyword = ref('');
+const input = ref('');
 const current = ref(0);
 const mediaDialog = ref();
 const noticeDialog = ref();
@@ -28,7 +29,20 @@ const channel = new URLSearchParams(window.location.search).get('channel') === '
 const slides = computed(() => home.value.slides.filter(item => item.showOn.includes(channel)));
 const shortcuts = computed(() => home.value.shortcuts.filter(item => item.showOn.includes(channel)));
 const slide = computed(() => slides.value[current.value]);
-const { category, selectedChild, subCategoryId, sort, products, changeCategory } = useCatalog(keyword, route.query.category, route.query.sub);
+const { category, categoryId, selectedChild, subCategoryId, sort, products } = useCatalog(keyword);
+
+const queryText = value => typeof value === 'string' ? value : '';
+watch(() => [route.query.category, route.query.sub, route.query.sort, route.query.q], ([parent, child, order, term], previous) => {
+  categoryId.value = queryText(parent);
+  subCategoryId.value = queryText(child);
+  sort.value = Object.hasOwn(sortOptions, queryText(order)) ? order : 'recommended';
+  keyword.value = queryText(term);
+  if (!previous || previous[3] !== term) input.value = keyword.value;
+}, { immediate: true });
+
+function updateCatalog(changes) {
+  router.replace({ name: 'home', query: { ...route.query, ...changes } });
+}
 
 function selectSlide(index) {
   if (!slides.value.length) return;
@@ -84,9 +98,9 @@ onUnmounted(() => clearInterval(timer));
 <template>
   <div class="reference-home">
     <h1 class="sr-only">{{ content.club.name }}</h1>
-    <ReferenceSearch v-model="keyword" />
+    <ReferenceSearch v-model="input" @search="updateCatalog({ q: $event || undefined })" />
     <template v-for="block in blocks" :key="block.id">
-      <section v-if="block.id === 'hero' && slide && !keyword" class="reference-swiper" :style="{ '--banner-height': `${home.bannerHeight}px` }" aria-label="轮播图" @mouseenter="isPaused = true" @mouseleave="isPaused = false" @focusin="isPaused = true" @focusout="isPaused = false" @touchstart.passive="swipeStart = $event.touches[0].screenX" @touchend.passive="touchEnd">
+      <section v-if="block.id === 'hero' && slide" class="reference-swiper" :style="{ '--banner-height': `${home.bannerHeight}px` }" aria-label="轮播图" @mouseenter="isPaused = true" @mouseleave="isPaused = false" @focusin="isPaused = true" @focusout="isPaused = false" @touchstart.passive="swipeStart = $event.touches[0].screenX" @touchend.passive="touchEnd">
         <button type="button" class="reference-banner-button" :aria-label="slide.buttonText || `查看${slide.title}`" @click="activateSlide">
           <picture v-if="slide.image">
             <source media="(max-width: 680px)" :srcset="compactAssetUrl(slide.image)" />
@@ -99,18 +113,18 @@ onUnmounted(() => clearInterval(timer));
         </div>
       </section>
 
-      <button v-else-if="block.id === 'announcement' && !keyword" type="button" class="reference-announcement" @click="noticeDialog.showModal()">
+      <button v-else-if="block.id === 'announcement'" type="button" class="reference-announcement" @click="noticeDialog.showModal()">
         <Volume2 :size="17" /><span class="reference-announcement-track"><span>{{ content.club.announcement.text }}</span></span>
       </button>
 
-      <button v-else-if="block.id === 'banner' && home.bannerImage && !keyword" type="button" class="reference-info-banner" aria-label="查看活动图片" @click="showImage(home.bannerImage)">
+      <button v-else-if="block.id === 'banner' && home.bannerImage" type="button" class="reference-info-banner" aria-label="查看活动图片" @click="showImage(home.bannerImage)">
         <picture>
           <source media="(max-width: 680px)" :srcset="compactAssetUrl(home.bannerImage)" />
           <img :src="assetUrl(home.bannerImage)" alt="俱乐部通栏图片" loading="lazy" decoding="async" />
         </picture>
       </button>
 
-      <div v-else-if="block.id === 'shortcuts' && shortcuts.length && !keyword" class="reference-shortcuts" :style="{ '--shortcut-columns': home.shortcutColumns }">
+      <div v-else-if="block.id === 'shortcuts' && shortcuts.length" class="reference-shortcuts" :style="{ '--shortcut-columns': home.shortcutColumns }">
         <template v-for="shortcut in shortcuts" :key="shortcut.id">
           <component :is="shortcut.href ? 'a' : 'RouterLink'" :to="shortcut.href ? undefined : { name: shortcut.target }" :href="shortcut.href || undefined" :style="{ color: shortcut.color }">
             <img v-if="shortcut.image" :src="previewAssetUrl(shortcut.image)" alt="" loading="lazy" decoding="async" />
@@ -119,9 +133,9 @@ onUnmounted(() => clearInterval(timer));
         </template>
       </div>
 
-      <ReferenceCatalogFilters v-else-if="block.id === 'categories'" :category="category" :sub-category="selectedChild" :sort="sort" @category="changeCategory" @sub-category="subCategoryId = $event" @sort="sort = $event" />
-      <ReferenceProductGrid v-else-if="block.id === 'featured'" :products="products" />
-      <section v-else-if="block.id === 'updates' && content.posts.length && !keyword" class="reference-home-updates">
+      <ReferenceCatalogFilters v-else-if="block.id === 'categories'" :category="category" :sub-category="selectedChild" :sort="sort" @category="updateCatalog({ category: $event, sub: undefined })" @sub-category="updateCatalog({ sub: $event || undefined })" @sort="updateCatalog({ sort: $event === 'recommended' ? undefined : $event, sub: undefined })" />
+      <ReferenceProductGrid v-else-if="block.id === 'featured'" :products="products" :searching="Boolean(keyword)" />
+      <section v-else-if="block.id === 'updates' && content.posts.length" class="reference-home-updates">
         <h2>{{ home.headings.updates }}</h2><div class="post-list"><PostRow v-for="post in content.posts" :key="post.id" :post="post" /></div>
       </section>
     </template>

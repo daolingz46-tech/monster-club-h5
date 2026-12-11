@@ -23,9 +23,28 @@
 .admin-tabs { display: flex; gap: 5px; flex-wrap: wrap; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .admin-tabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 7px 11px; border: 1px solid transparent; border-radius: 7px; color: var(--muted); background: transparent; font-size: 14px; font-weight: 650; }
 .admin-tabs button[aria-pressed="true"] { background: var(--surface-raised); color: var(--accent-text); }
+.admin-quick-edits { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-quick-edits .button { justify-content: flex-start; background: var(--surface); }
 .admin-page .editor-toolbar { top: 8px; background: #fffffff5; }
 .admin-page .editor-nav { top: 89px; }
 .admin-page .editor-section { scroll-margin-top: 139px; }
+.managed-editor .editor-nav { gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.managed-editor .editor-nav button[aria-pressed="true"] { background: #eaf3ff; color: #164c8c; }
+.editor-backup-menu { position: relative; }
+.editor-backup-menu summary { padding: 7px 9px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.editor-backup-menu > div { position: absolute; z-index: 6; top: 100%; right: 0; display: grid; min-width: 173px; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 5px 15px #0002; }
+.editor-backup-menu button { justify-content: flex-start; white-space: nowrap; }
+.editor-image-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr)); align-items: start; gap: 10px; }
+.editor-image-card { min-width: 0; display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 9px; }
+.editor-image-card .editor-settings-details > .editor-item-body { padding: 0; }
+.editor-settings-details > summary { padding: 8px 2px; font-size: 13px; font-weight: 650; color: var(--muted); cursor: pointer; }
+.editor-settings-details > .editor-fields, .editor-settings-details > .editor-block-list { margin: 3px 0 9px; }
+.editor-product-summary { display: flex; gap: 10px; align-items: center; }
+.editor-product-summary > span:last-child { min-width: 0; }
+.editor-product-summary strong, .editor-product-summary small { display: block; }
+.editor-product-summary small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.editor-product-image { width: 45px; height: 45px; flex: 0 0 45px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); background: var(--surface-raised); overflow: hidden; }
+.editor-product-image img { width: 100%; height: 100%; object-fit: cover; }
 .media-field, .media-field-actions { display: grid; gap: 5px; align-content: start; min-width: 0; }
 .media-field-actions { grid-template-columns: max-content minmax(0, 1fr); align-items: center; }
 .media-field-actions small { font-size: 11px; }
@@ -99,4 +118,6 @@
   .admin-row-meta .status-tag { font-size: 11px; }
   .admin-heading-actions .button { min-height: 36px; padding: 5px 8px; font-size: 13px; }
   .admin-page .editor-section { scroll-margin-top: 150px; }
+  .admin-page .managed-editor .editor-nav { position: static; flex-wrap: nowrap; overflow-x: auto; }
+  .managed-editor .editor-nav button { flex-shrink: 0; }
 }

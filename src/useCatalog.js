@@ -6,15 +6,15 @@ export const sortOptions = {
   recommended: '综合',
   sales: '销量',
   latest: '最新',
-  asc: '价格低',
   desc: '价格高',
+  asc: '价格低',
 };
 
 export const salesCount = service => Number(service.salesText.replace(/[^0-9]/g, '')) || 0;
 
-export function useCatalog(keyword, initialCategory = '', initialChild = '') {
-  const categoryId = ref(initialCategory);
-  const subCategoryId = ref(initialChild);
+export function useCatalog(keyword) {
+  const categoryId = ref('');
+  const subCategoryId = ref('');
   const sort = ref('recommended');
   const category = computed(() => content.value.categories.find(item => item.id === categoryId.value) ?? content.value.categories[0]);
   const selectedChild = computed(() => category.value?.children.find(item => item.id === subCategoryId.value)?.id ?? '');
@@ -33,10 +33,5 @@ export function useCatalog(keyword, initialCategory = '', initialChild = '') {
     return results;
   });
 
-  function changeCategory(id) {
-    categoryId.value = id;
-    subCategoryId.value = '';
-  }
-
-  return { category, selectedChild, subCategoryId, sort, products, changeCategory };
+  return { category, categoryId, selectedChild, subCategoryId, sort, products };
 }

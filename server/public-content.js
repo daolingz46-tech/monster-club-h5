@@ -16,6 +16,7 @@ export function publicContent(value) {
     },
     entry: {
       ...pick(entry, 'enabled revision navTitle title message footer consentLabel buttonLabel policyTitle'),
+      checks: rows(entry.checks, 'title desc'),
       agreement: pick(entry.agreement, 'title body'), privacy: pick(entry.privacy, 'title body'),
     },
     theme: pick(theme, 'style accent'),
@@ -29,7 +30,7 @@ export function publicContent(value) {
     },
     categories: categories.map(item => ({ ...pick(item, 'id title description icon image'), children: rows(item.children, 'id title image') })),
     services: services.map(item => ({
-      ...pick(item, 'id categoryId subCategoryId title summary description image tone featured enabled originPriceCents salesText platforms'),
+      ...pick(item, 'id categoryId subCategoryId title summary description image gallery tone featured enabled originPriceCents salesText platforms'),
       plans: rows(item.plans, 'id name duration priceCents description'), addons: rows(item.addons, 'id name priceCents'),
     })),
     members: rows(members, 'id name role group bio categoryIds available image'),

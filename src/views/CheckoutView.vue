@@ -15,6 +15,7 @@ import EntryTopBar from '../components/EntryTopBar.vue';
 const route = useRoute();
 const router = useRouter();
 const quantity = ref(1);
+const selectedPlanId = ref('');
 const memberId = ref('');
 const addonIds = ref([]);
 const note = ref('');
@@ -30,7 +31,7 @@ const gameIdField = ref(null);
 const platformField = ref(null);
 let attempt;
 const service = computed(() => content.value.services.find(item => item.enabled && item.id === route.params.id));
-const plan = computed(() => service.value?.plans.find(item => item.id === route.query.plan) ?? service.value?.plans[0]);
+const plan = computed(() => service.value?.plans.find(item => item.id === selectedPlanId.value) ?? service.value?.plans[0]);
 const eligibleMembers = computed(() => content.value.members.filter(member => memberCanServe(member, service.value, content.value.theme.style)));
 const preferredMember = computed(() => eligibleMembers.value.find(member => member.id === memberId.value));
 const addons = computed(() => service.value?.addons.filter(addon => addonIds.value.includes(addon.id)) ?? []);
@@ -43,10 +44,10 @@ watch([gameId, platform], () => {
   if (missingField.value) { missingField.value = ''; error.value = ''; }
 });
 
-watch(() => [route.params.id, route.query.plan], () => {
+watch([() => route.params.id, () => route.query.member], ([, selected]) => {
   quantity.value = 1;
   addonIds.value = [];
-  memberId.value = '';
+  memberId.value = eligibleMembers.value.some(member => member.id === selected) ? selected : '';
   note.value = '';
   gameId.value = '';
   platform.value = '';
@@ -55,7 +56,15 @@ watch(() => [route.params.id, route.query.plan], () => {
   uncertain.value = false;
   receipt.value = null;
   attempt = undefined;
-});
+}, { immediate: true });
+
+watch([() => route.params.id, () => route.query.plan], ([, selected]) => {
+  selectedPlanId.value = service.value?.plans.find(item => item.id === selected)?.id ?? service.value?.plans[0]?.id ?? '';
+}, { immediate: true });
+
+function changePlan() {
+  router.replace({ name: 'checkout', params: { id: service.value.id }, query: { ...route.query, plan: selectedPlanId.value } });
+}
 
 async function submitOrder() {
   if (saving.value || receipt.value || !attempt && (!service.value || !plan.value || !content.value.checkout.enabled || needsLogin.value)) return;
@@ -108,14 +117,14 @@ async function submitOrder() {
 }
 
 function returnToService() {
-  if (service.value) router.push({ name: 'service', params: { id: service.value.id }, query: { plan: plan.value?.id } });
+  if (service.value) router.push({ name: 'service', params: { id: service.value.id }, query: { member: route.query.member } });
   else router.push({ name: 'services' });
 }
 </script>
 
 <template>
   <div class="page-stack checkout-page" :class="{ 'reference-checkout': reference }">
-    <EntryTopBar v-if="reference" :title="receipt ? '下单结果' : '确认订单'" @back="returnToService" />
+    <EntryTopBar v-if="reference" :title="receipt ? '下单结果' : '提交订单'" @back="returnToService" />
     <RouterLink v-else-if="service" :to="{ name: 'service', params: { id: service.id }, query: { plan: plan?.id } }" class="back-link"><ArrowLeft :size="17" /> 服务详情</RouterLink>
     <section v-if="receipt" class="reading-panel checkout-receipt" aria-labelledby="checkout-receipt-title">
       <h1 id="checkout-receipt-title" ref="receiptHeading" tabindex="-1"><CheckCircle2 :size="22" />订单已提交</h1>
@@ -142,7 +151,7 @@ function returnToService() {
 
     <template v-else>
       <header v-if="!reference" class="page-heading"><h1>确认预订</h1><p v-if="!backendEnabled">演示预订，订单保存在当前浏览器。</p></header>
-      <h1 v-else class="sr-only">确认订单</h1>
+      <h1 v-else class="sr-only">提交订单</h1>
       <form class="checkout-grid" novalidate @submit.prevent="submitOrder">
         <fieldset class="checkout-fields" :disabled="saving">
           <section class="reading-panel checkout-selection">
@@ -154,6 +163,13 @@ function returnToService() {
               <button type="button" class="icon-button" aria-label="增加数量" :disabled="quantity === 20" @click="quantity++"><Plus :size="17" /></button>
             </div>
           </section>
+
+          <label v-if="reference && service.plans.length > 1" class="reading-panel field checkout-spec-picker">
+            <span>规格</span>
+            <select v-model="selectedPlanId" aria-label="规格" @change="changePlan">
+              <option v-for="option in service.plans" :key="option.id" :value="option.id">{{ option.name }} · ¥{{ formatPrice(option.priceCents) }}</option>
+            </select>
+          </label>
 
           <section v-if="service.addons.length" class="reading-panel">
             <h2>附加服务</h2>
@@ -172,7 +188,7 @@ function returnToService() {
             <label v-if="showOrderFields && service.platforms.length" class="field"><span id="checkout-platform-label">{{ content.checkout.platformLabel }}</span><select ref="platformField" v-model="platform" aria-labelledby="checkout-platform-label" required :aria-invalid="missingField === 'platform' || undefined"><option disabled value="">请选择游戏区服</option><option v-for="item in service.platforms" :key="item" :value="item">{{ item }}</option></select></label>
             <label v-if="eligibleMembers.length || reference" class="field">
               <span>{{ reference ? '接单打手' : '意向队友' }}</span>
-              <select v-model="memberId"><option value="">{{ reference ? '随机分配' : '由俱乐部安排' }}</option><option v-for="member in eligibleMembers" :key="member.id" :value="member.id">{{ member.name }} · {{ member.role }}</option></select>
+              <select v-model="memberId"><option value="">{{ reference ? '自动安排' : '由俱乐部安排' }}</option><option v-for="member in eligibleMembers" :key="member.id" :value="member.id">{{ member.name }} · {{ member.role }}</option></select>
             </label>
             <label class="field"><span>{{ showOrderFields ? content.checkout.noteLabel : '订单备注' }}</span><textarea v-model="note" rows="3" maxlength="240" :placeholder="showOrderFields ? content.checkout.notePlaceholder : '可填写你想预约的时间、地图或玩法'" /></label>
           </section>
@@ -186,7 +202,7 @@ function returnToService() {
           <dl class="checkout-lines">
             <div><dt>{{ plan.name }} × {{ quantity }}</dt><dd>¥{{ formatPrice(plan.priceCents * quantity) }}</dd></div>
             <div v-for="addon in addons" :key="addon.id"><dt>{{ addon.name }}</dt><dd>¥{{ formatPrice(addon.priceCents) }}</dd></div>
-            <div class="total-line"><dt>合计</dt><dd class="price"><small>¥</small>{{ formatPrice(total) }}</dd></div>
+            <div class="total-line"><dt>{{ reference ? '实付款' : '合计' }}</dt><dd class="price"><small>¥</small>{{ formatPrice(total) }}</dd></div>
           </dl>
           <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
           <p v-else-if="saving" class="feedback" role="status">正在等待店铺确认，请稍候。</p>

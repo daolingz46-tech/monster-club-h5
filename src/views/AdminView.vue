@@ -1,12 +1,13 @@
 <script setup>
 import { nextTick, onMounted, ref } from 'vue';
-import { ArrowUpRight, ClipboardList, LogOut, MessageSquare, PanelsTopLeft, Shield } from '@lucide/vue';
+import { ArrowUpRight, ClipboardList, CreditCard, ImageIcon, LogOut, MessageSquare, Package, PanelsTopLeft, Shield } from '@lucide/vue';
 import { api, backendEnabled } from '../backend.js';
 import ContentEditor from './ContentEditor.vue';
 import AdminOperations from './AdminOperations.vue';
 
 const session = ref(null);
 const tab = ref('orders');
+const editorSection = ref('home');
 const username = ref('');
 const password = ref('');
 const setupToken = ref('');
@@ -17,9 +18,14 @@ const notice = ref('');
 const busy = ref(false);
 const tabs = [
   { id: 'orders', label: '订单管理', icon: ClipboardList },
-  { id: 'content', label: '店铺内容', icon: PanelsTopLeft },
+  { id: 'content', label: '编辑店铺', icon: PanelsTopLeft },
   { id: 'feedback', label: '售后反馈', icon: MessageSquare },
-  { id: 'security', label: '管理员账号', icon: Shield },
+  { id: 'security', label: '账号设置', icon: Shield },
+];
+const quickEdits = [
+  { id: 'home', label: '换首页图片', icon: ImageIcon },
+  { id: 'services', label: '改商品与价格', icon: Package },
+  { id: 'checkout', label: '设置收款码', icon: CreditCard },
 ];
 
 async function loadSession() {
@@ -49,10 +55,11 @@ async function authenticate() {
   finally { busy.value = false; }
 }
 
-async function openPaymentSettings() {
+async function openEditor(section) {
+  editorSection.value = section;
   tab.value = 'content';
   await nextTick();
-  document.getElementById('editor-checkout')?.scrollIntoView({ block: 'start' });
+  document.getElementById('editor-' + section)?.scrollIntoView({ block: 'start' });
 }
 
 async function logout() {
@@ -110,8 +117,11 @@ async function changePassword() {
       <nav class="admin-tabs" aria-label="后台功能">
         <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="tab = item.id"><component :is="item.icon" :size="17" />{{ item.label }}</button>
       </nav>
-      <ContentEditor v-show="tab === 'content'" managed />
-      <AdminOperations v-if="tab === 'orders' || tab === 'feedback'" :key="tab" :mode="tab" @payment-settings="openPaymentSettings" />
+      <div v-if="tab === 'orders'" class="admin-quick-edits" aria-label="常用店铺设置">
+        <button v-for="item in quickEdits" :key="item.id" type="button" class="button button-secondary" @click="openEditor(item.id)"><component :is="item.icon" :size="17" />{{ item.label }}</button>
+      </div>
+      <ContentEditor v-show="tab === 'content'" managed :section="editorSection" @section-change="editorSection = $event" />
+      <AdminOperations v-if="tab === 'orders' || tab === 'feedback'" :key="tab" :mode="tab" @payment-settings="openEditor('checkout')" />
       <form v-if="tab === 'security'" class="reading-panel admin-login" @submit.prevent="changePassword">
         <h2>修改管理员密码</h2>
         <label class="field"><span>原密码</span><input v-model="currentPassword" type="password" maxlength="128" autocomplete="current-password" required /></label>

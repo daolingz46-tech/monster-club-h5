@@ -97,6 +97,8 @@ test('administrator saves a private draft, publishes it, and retains it after re
   draft.navigation[0].activeImage = uploaded.data.url;
   draft.checkout.paymentInstructions = '转账时请填写订单号。';
   draft.checkout.paymentQr = uploaded.data.url;
+  draft.services[0].gallery = [uploaded.data.url, '', '/media/club-original-logo.png'];
+  draft.entry.checks = [{ title: '我已确认服务说明', desc: '测试确认项', privateMeta: 'discard' }];
   assert.equal((await client('/api/admin/media', { method: 'POST', body: Buffer.from('<svg></svg>') })).status, 415);
 
   const saved = await client('/api/admin/site', { method: 'PUT', body: { draft, version } });
@@ -113,6 +115,8 @@ test('administrator saves a private draft, publishes it, and retains it after re
   assert.equal(next.data.navigation[0].activeImage, uploaded.data.url);
   assert.equal(next.data.checkout.paymentInstructions, '转账时请填写订单号。');
   assert.equal(next.data.checkout.paymentQr, uploaded.data.url);
+  assert.deepEqual(next.data.services[0].gallery, [uploaded.data.url, '/media/club-original-logo.png']);
+  assert.deepEqual(next.data.entry.checks, [{ title: '我已确认服务说明', desc: '测试确认项' }]);
   assert.equal(next.data.posts.find(post => post.id === 'official-test').official, true);
   assert.equal(next.data.home.sections.find(section => section.id === 'banner').visible, false);
   assert.equal((await publicUser('/api/site-config', { headers: { 'If-None-Match': next.headers.get('etag') } })).status, 304);

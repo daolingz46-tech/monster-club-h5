@@ -11,6 +11,25 @@ import './style.css';
 import './reference.css';
 import './admin.css';
 
+function importedProduct(id) {
+  if (typeof id !== 'string') return undefined;
+  return content.value.services.find(service => service.enabled && (service.id === id || service.id === `goods-${id}`));
+}
+
+function originalGoodsRoute(to) {
+  const service = importedProduct(to.query.id ?? to.query.goods_id);
+  if (!service) return { name: 'services' };
+  return { name: 'service', params: { id: service.id } };
+}
+
+function originalCheckoutRoute(to) {
+  const service = importedProduct(to.query.goods_id);
+  if (!service) return { name: 'services' };
+  const plan = service.plans.find(option => option.id === to.query.spec_id) ?? (service.plans.length === 1 ? service.plans[0] : undefined);
+  if (!plan) return { name: 'service', params: { id: service.id }, query: { choose: 'spec' } };
+  return { name: 'checkout', params: { id: service.id }, query: { plan: plan.id } };
+}
+
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
@@ -20,8 +39,16 @@ const router = createRouter({
     { path: '/login', alias: '/pages/login/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: '登录', standalone: true } },
     { path: '/services', alias: '/pages/index/index2', name: 'services', component: () => import('./views/ServicesView.vue'), meta: { title: '分类' } },
     { path: '/services/:id', name: 'service', component: () => import('./views/ServiceView.vue'), meta: { title: '服务详情', focusPage: true } },
+    { path: '/pages/goods/goods', redirect: originalGoodsRoute },
     { path: '/checkout/:id', name: 'checkout', component: () => import('./views/CheckoutView.vue'), meta: { title: '确认预订', focusPage: true } },
+    { path: '/pages/goods/payment', redirect: originalCheckoutRoute },
     { path: '/members', alias: '/pages/index/index3', name: 'members', component: () => import('./views/MembersView.vue'), meta: { title: '选人' } },
+    { path: '/members/:id', name: 'member', component: () => import('./views/ReferenceMemberDetailView.vue'), meta: { title: '打手主页', focusPage: true } },
+    { path: '/subPages/user/homePage', redirect: to => {
+      const id = to.query.id;
+      const member = typeof id === 'string' && content.value.members.find(item => item.id === id || item.id === `servant-${id}`);
+      return member ? { name: 'member', params: { id: member.id } } : { name: 'members' };
+    } },
     { path: '/messages', alias: '/pages/index/index4', name: 'messages', component: () => import('./views/MessagesView.vue'), meta: { title: '消息' } },
     { path: '/updates/:id?', name: 'updates', component: () => import('./views/UpdatesView.vue'), meta: { title: '俱乐部动态' } },
     { path: '/orders', name: 'orders', component: () => import('./views/OrdersView.vue'), meta: { title: '我的订单' } },

@@ -53,6 +53,7 @@ const entryDefaults = {
   consentLabel: '我已阅读并同意',
   buttonLabel: '确认进入',
   policyTitle: '用户协议和隐私政策',
+  checks: [],
   agreement: { title: '用户协议', body: '' },
   privacy: { title: '隐私保护政策', body: '' },
 };
@@ -116,6 +117,13 @@ export function validateContent(config) {
   const { entry } = config;
   object(entry, '进站确认页');
   entry.policyTitle ??= entryDefaults.policyTitle;
+  entry.checks ??= [];
+  requireValue(Array.isArray(entry.checks) && entry.checks.length <= 8, '进站确认项最多支持 8 条。');
+  for (const check of entry.checks) {
+    object(check, '进站确认项');
+    fields(check, { title: '确认项标题', desc: '确认项说明' }, ['desc']);
+    requireValue(check.title.length <= 100 && check.desc.length <= 300, '确认项标题最多 100 字，说明最多 300 字。');
+  }
   fields(entry, { revision: '进站确认版本', navTitle: '进站页标题', title: '提示标题', message: '提示正文', footer: '底部提示', consentLabel: '同意文字', buttonLabel: '进入按钮文字', policyTitle: '协议页标题' }, ['footer']);
   requireValue(typeof entry.enabled === 'boolean', '进站页的开关格式不正确。');
   for (const policy of [entry.agreement, entry.privacy]) {
@@ -214,6 +222,10 @@ export function validateContent(config) {
     service.enabled ??= true;
     requireValue(typeof service.enabled === 'boolean', `「${service.title}」的上架设置无效。`);
     media(service.image, `「${service.title}」的图片`);
+    service.gallery ??= [];
+    requireValue(Array.isArray(service.gallery) && service.gallery.length <= 8, `「${service.title}」最多可以添加 8 张详情图。`);
+    for (const image of service.gallery) media(image, `「${service.title}」的详情图`);
+    service.gallery = service.gallery.filter(image => image !== '');
     service.subCategoryId ??= '';
     service.salesText ??= '';
     service.platforms ??= [];

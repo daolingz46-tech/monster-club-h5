@@ -7,11 +7,12 @@ defineProps({
   service: { type: Object, required: true },
   category: { type: Object, default: undefined },
   reference: { type: Boolean, default: false },
+  memberId: { type: String, default: '' },
 });
 </script>
 
 <template>
-  <RouterLink :to="{ name: 'service', params: { id: service.id } }" class="service-card" :class="{ 'reference-product-card': reference }">
+  <RouterLink :to="{ name: 'service', params: { id: service.id }, query: memberId ? { member: memberId } : {} }" class="service-card" :class="{ 'reference-product-card': reference }">
     <ServiceArtwork :service="service" :category="category" />
     <div class="service-card-body">
       <p v-if="category && !reference" class="service-category">{{ category.title }}</p>
