@@ -97,7 +97,7 @@ async function publish() {
   working.value = true;
   try {
     displayDraft(await api('/admin/site/publish', { method: 'POST', body: { version: serverDraft.value.version } }));
-    showFeedback(`已发布第 ${serverDraft.value.publishedRevision} 版，访客刷新后会看到更新。`);
+    showFeedback(`已发布第 ${serverDraft.value.publishedRevision} 版，访客页面会自动更新。`);
     await refreshPublishedContent().catch(() => {});
   } catch (error) {
     showFeedback(error.message, true);

@@ -8,10 +8,21 @@ export class HttpError extends Error {
   }
 }
 
-export function clientAddress(request, trustLoopbackProxy) {
+export function securityHeaders(socketOrigin) {
+  const connect = socketOrigin ? `; connect-src 'self' ${socketOrigin}` : '';
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': `default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${connect}`,
+  };
+}
+
+export function clientAddress(request, clientIpHeader) {
   const socketAddress = request.socket.remoteAddress ?? '';
-  const forwarded = request.headers['x-real-ip'];
-  if (trustLoopbackProxy && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(socketAddress) && typeof forwarded === 'string' && isIP(forwarded)) return forwarded;
+  if (clientIpHeader && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(socketAddress)) {
+    const forwarded = request.headers[clientIpHeader];
+    if (typeof forwarded === 'string' && isIP(forwarded)) return forwarded;
+  }
   return socketAddress;
 }
 

@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "monster-club-storefront",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "club.musetoken.store", "custom_domain": true }],
+  "vars": { "CLUB_PUBLIC_HOST": "club.musetoken.store" },
+  "assets": {
+    "directory": "./dist/",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": ["/", "/index.html", "/api/*", "/media/uploads/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "CLUB_STORE", "class_name": "ClubStore" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ClubStore"] }]
+}

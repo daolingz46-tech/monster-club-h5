@@ -1,10 +1,12 @@
 import { shallowRef, ref } from 'vue';
 import defaultsUrl from './site.json?url';
 import { validateContent } from './schema.js';
-import { api, backendEnabled } from '../backend.js';
+import { backendEnabled } from '../backend.js';
 
 const storageKey = 'club-storefront.preview.v1';
 let publishedContent;
+let publishedTag;
+let refreshQueue = Promise.resolve();
 
 function readPreview() {
   try {
@@ -31,11 +33,76 @@ export async function loadProjectContent() {
   if (!hasLocalPreview.value) content.value = publishedContent;
 }
 
-export async function refreshPublishedContent() {
-  if (!backendEnabled) return;
-  publishedContent = validateContent(await api('/site-config'));
+async function fetchPublishedContent() {
+  const headers = { Accept: 'application/json' };
+  if (publishedTag) headers['If-None-Match'] = publishedTag;
+  const response = await fetch('/api/site-config', { headers, cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  if (response.status === 304) return;
+  if (!response.ok) throw new Error('店铺内容暂时无法读取。');
+  publishedContent = validateContent(await response.json());
+  publishedTag = response.headers.get('etag')?.replace(/^W\//, '');
   hasRemoteContent.value = true;
   content.value = publishedContent;
+}
+
+export function refreshPublishedContent() {
+  if (!backendEnabled) return Promise.resolve();
+  refreshQueue = refreshQueue.then(fetchPublishedContent, fetchPublishedContent);
+  return refreshQueue;
+}
+
+function watchReleases(receive) {
+  const transport = document.querySelector('meta[name="club-live-updates"]')?.content;
+  if (transport === 'websocket' && typeof WebSocket === 'function') {
+    const url = new URL('/api/site-events', window.location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    let socket;
+    let retry;
+    let stopped = false;
+    const connect = () => {
+      socket = new WebSocket(url);
+      socket.addEventListener('message', event => { if (event.data !== 'pong') receive(event.data); });
+      socket.addEventListener('close', () => { if (!stopped) retry = setTimeout(connect, 3000); });
+    };
+    connect();
+    const heartbeat = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send('ping'); }, 25_000);
+    return {
+      connected: () => socket.readyState === WebSocket.OPEN,
+      close() {
+        stopped = true;
+        clearInterval(heartbeat);
+        clearTimeout(retry);
+        socket.close();
+      },
+    };
+  }
+  if (transport !== 'websocket' && typeof EventSource === 'function') {
+    const source = new EventSource('/api/site-events');
+    source.addEventListener('release', event => receive(event.data));
+    return { connected: () => source.readyState === EventSource.OPEN, close: () => source.close() };
+  }
+  return { connected: () => false, close() {} };
+}
+
+export function watchPublishedContent() {
+  let needsRefresh = false;
+  const refresh = () => {
+    refreshPublishedContent().then(() => { needsRefresh = false; }, () => { needsRefresh = true; });
+  };
+  const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+  const source = watchReleases(tag => { if (tag !== publishedTag) refresh(); });
+  document.addEventListener('visibilitychange', refreshVisible);
+  window.addEventListener('online', refreshVisible);
+  const timer = setInterval(() => {
+    if (needsRefresh || !source.connected()) refreshVisible();
+  }, 5000);
+
+  return () => {
+    source.close();
+    document.removeEventListener('visibilitychange', refreshVisible);
+    window.removeEventListener('online', refreshVisible);
+    clearInterval(timer);
+  };
 }
 
 export function copyContent(config = content.value) {

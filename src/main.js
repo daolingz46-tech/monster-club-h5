@@ -2,7 +2,7 @@ import { createApp } from 'vue';
 import { createRouter, createWebHashHistory } from 'vue-router';
 import App from './App.vue';
 import HomeView from './views/HomeView.vue';
-import { content, loadProjectContent, loadRemoteContent } from './content/store.js';
+import { content, loadProjectContent, loadRemoteContent, watchPublishedContent } from './content/store.js';
 import { entryAccepted } from './content/entry.js';
 import { backendEnabled } from './backend.js';
 import { loadAccount } from './account.js';
@@ -51,7 +51,8 @@ async function start() {
   app.use(router);
   await router.isReady();
   app.mount('#app');
-  loadRemoteContent();
+  if (backendEnabled) app.onUnmount(watchPublishedContent());
+  else loadRemoteContent();
   loadAccount().catch(() => {});
 }
 

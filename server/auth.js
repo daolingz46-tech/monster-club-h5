@@ -4,7 +4,6 @@ import { timestamp, transaction } from './db.js';
 import { clientAddress, HttpError, rateLimiter, text } from './http.js';
 
 const derivePassword = promisify(scrypt);
-const authLimit = rateLimiter();
 const otpLifetime = 5 * 60_000;
 const otpCooldown = 60_000;
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -23,11 +22,11 @@ function setCookie(response, value) {
   response.setHeader('Set-Cookie', current ? [...[].concat(current), value] : value);
 }
 
-export function createAuth(db, settings) {
+export function createAuth(db, settings, authLimit = rateLimiter()) {
   const otpKey = settings.otpSecret || randomBytes(32);
   const proof = (phone, code) => createHmac('sha256', otpKey).update(`${phone}:${code}`).digest('hex');
   const cookieName = role => `${settings.secure ? '__Host-' : ''}club_${role}`;
-  const address = request => clientAddress(request, settings.trustLoopbackProxy);
+  const address = request => clientAddress(request, settings.clientIpHeader);
   const cookie = (role, token, maxAge) => `${cookieName(role)}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=${role === 'admin' ? 'Strict' : 'Lax'}${settings.secure ? '; Secure' : ''}`;
 
   function sessionHash(request, role) {
@@ -78,7 +77,8 @@ export function createAuth(db, settings) {
     authLimit(`admin:setup:${address(request)}`, 6, 15 * 60_000);
     if (db.prepare('SELECT 1 FROM admin').get()) throw new HttpError(409, '管理员已经初始化。');
     if (settings.setupToken || !settings.localSetup) {
-      if (!settings.setupToken || typeof input.setupToken !== 'string' || input.setupToken.length > 256 || !same(settings.setupToken, input.setupToken)) {
+      const minimum = settings.localSetup ? 1 : 24;
+      if ((settings.setupToken?.length ?? 0) < minimum || typeof input.setupToken !== 'string' || input.setupToken.length > 256 || !same(settings.setupToken, input.setupToken)) {
         throw new HttpError(403, '管理员初始化令牌无效。');
       }
     }

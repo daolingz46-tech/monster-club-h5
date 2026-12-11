@@ -67,7 +67,7 @@ async function fixture(t) {
     return { client, password };
   }
 
-  return { browser, manager, post, restart: async () => { await stop(); origin = await start(); } };
+  return { browser, manager, post, origin, restart: async () => { await stop(); origin = await start(); } };
 }
 
 test('administrator saves a private draft, publishes it, and retains it after restart', async t => {
@@ -113,6 +113,47 @@ test('administrator saves a private draft, publishes it, and retains it after re
   assert.equal((await publicUser('/api/site-config')).data.club.name, draft.club.name);
   assert.equal((await publicUser(uploaded.data.url)).headers.get('content-type'), 'image/png');
   assert.equal((await client('/api/admin/site')).status, 200);
+});
+
+test('an open event stream receives the published release without receiving the draft', async t => {
+  const { origin, browser, manager, post } = await fixture(t);
+  const { client } = await manager();
+  const visitor = browser();
+  const previous = await visitor('/api/site-config');
+  const oldTag = previous.headers.get('etag');
+  const response = await fetch(`${origin}/api/site-events`, { signal: AbortSignal.timeout(5000) });
+  assert.match(response.headers.get('content-type'), /^text\/event-stream/);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  async function readFrame() {
+    while (!buffer.includes('\n\n')) {
+      const { done, value } = await reader.read();
+      assert.equal(done, false);
+      buffer += value;
+    }
+    const boundary = buffer.indexOf('\n\n');
+    const frame = buffer.slice(0, boundary);
+    buffer = buffer.slice(boundary + 2);
+    return frame;
+  }
+
+  try {
+    assert.equal(await readFrame(), `event: release\ndata: ${oldTag}`);
+    const { draft, version } = (await client('/api/admin/site')).data;
+    draft.club.name = '实时发布测试';
+    const saved = await client('/api/admin/site', { method: 'PUT', body: { draft, version } });
+    assert.equal(saved.status, 200);
+    assert.equal((await visitor('/api/site-config', { headers: { 'If-None-Match': oldTag } })).status, 304);
+    assert.equal((await post(client, '/api/admin/site/publish', { version: saved.data.version })).status, 200);
+    const latest = await visitor('/api/site-config', { headers: { 'If-None-Match': oldTag } });
+    assert.equal(latest.data.club.name, draft.club.name);
+    assert.equal(await readFrame(), `event: release\ndata: ${latest.headers.get('etag')}`);
+    assert.match(latest.headers.get('cache-control'), /no-store/);
+    assert.equal((await visitor('/api/site-config', { headers: { 'If-None-Match': `W/${latest.headers.get('etag')}` } })).status, 304);
+  } finally {
+    await reader.cancel();
+  }
 });
 
 test('orders use published prices and idempotency, scope conversations, and support fulfilment and feedback', async t => {
