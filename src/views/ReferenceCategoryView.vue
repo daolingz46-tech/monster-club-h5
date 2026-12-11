@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { content } from '../content/store.js';
-import { artworkIcons, assetUrl } from '../shop.js';
+import { artworkIcons, previewAssetUrl } from '../shop.js';
 import { salesCount } from '../useCatalog.js';
 
 const rank = ref(false);
@@ -20,7 +20,7 @@ const ranked = computed(() => content.value.services.filter(service => service.e
         <h2>{{ category.title }}</h2>
         <div class="reference-category-grid">
           <RouterLink v-for="item in category.children.length ? category.children : [category]" :key="item.id" :to="{ name: 'home', query: { category: category.id, sub: item.id === category.id ? undefined : item.id } }">
-            <span v-if="item.image"><img :src="assetUrl(item.image)" alt="" loading="lazy" /></span>
+            <span v-if="item.image"><img :src="previewAssetUrl(item.image)" alt="" loading="lazy" decoding="async" /></span>
             <span v-else><component :is="artworkIcons[category.icon]" :size="22" /></span>
             {{ item.title }}
           </RouterLink>
@@ -29,7 +29,7 @@ const ranked = computed(() => content.value.services.filter(service => service.e
     </div>
     <div v-else class="reference-rank-list">
       <RouterLink v-for="service in ranked" :key="service.id" :to="{ name: 'service', params: { id: service.id } }" class="reference-rank-card">
-        <img v-if="service.image" :src="assetUrl(service.image)" alt="" loading="lazy" /><span><strong>{{ service.title }}</strong><small>{{ service.salesText }}</small></span><span class="reference-rank-action">立即下单</span>
+        <img v-if="service.image" :src="previewAssetUrl(service.image)" alt="" loading="lazy" decoding="async" /><span><strong>{{ service.title }}</strong><small>{{ service.salesText }}</small></span><span class="reference-rank-action">立即下单</span>
       </RouterLink>
     </div>
   </div>

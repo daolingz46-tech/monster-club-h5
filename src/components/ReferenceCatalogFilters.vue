@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import { Menu } from '@lucide/vue';
 import { content } from '../content/store.js';
-import { assetUrl } from '../shop.js';
+import { previewAssetUrl } from '../shop.js';
 import { sortOptions } from '../useCatalog.js';
 
 const props = defineProps({
@@ -30,7 +30,7 @@ function applySort(value) {
   <div v-if="content.categories.length" class="reference-catalog-filters">
     <div class="reference-main-categories" role="group" aria-label="商品主分类">
       <button v-for="item in content.categories" :key="item.id" type="button" :aria-pressed="item.id === category?.id" @click="$emit('category', item.id)">
-        <span><img v-if="item.image" :src="assetUrl(item.image)" alt="" loading="lazy" />{{ item.title }}</span>
+        <span><img v-if="item.image" :src="previewAssetUrl(item.image)" alt="" loading="lazy" decoding="async" />{{ item.title }}</span>
       </button>
     </div>
     <div class="reference-catalog-filter-row">

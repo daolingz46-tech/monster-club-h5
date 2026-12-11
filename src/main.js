@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 import { createRouter, createWebHashHistory } from 'vue-router';
 import App from './App.vue';
+import EntryView from './views/EntryView.vue';
 import HomeView from './views/HomeView.vue';
 import { content, loadProjectContent, loadRemoteContent, watchPublishedContent } from './content/store.js';
 import { entryAccepted } from './content/entry.js';
@@ -14,7 +15,7 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/', alias: '/pages/index/index', name: 'home', component: HomeView },
-    { path: '/pages/gate/gate', name: 'entry', component: () => import('./views/EntryView.vue'), meta: { title: '年龄提示', standalone: true } },
+    { path: '/pages/gate/gate', name: 'entry', component: EntryView, meta: { title: '年龄提示', standalone: true } },
     { path: '/policies/:kind(agreement|privacy)', name: 'policy', component: () => import('./views/PolicyView.vue'), meta: { title: '协议', standalone: true } },
     { path: '/login', alias: '/pages/login/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: '登录', standalone: true } },
     { path: '/services', alias: '/pages/index/index2', name: 'services', component: () => import('./views/ServicesView.vue'), meta: { title: '分类' } },
@@ -57,7 +58,15 @@ async function start() {
 }
 
 start().catch(error => {
-  const root = document.getElementById('app');
-  root.textContent = error.message;
-  root.setAttribute('role', 'alert');
+  const panel = document.createElement('div');
+  panel.className = 'storefront-startup-panel';
+  const status = document.createElement('p');
+  status.textContent = error.name === 'TimeoutError' ? '连接店铺超时，请重试。' : error.message;
+  status.setAttribute('role', 'alert');
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = '重新加载';
+  retry.addEventListener('click', () => window.location.reload());
+  panel.append(status, retry);
+  document.getElementById('app').replaceChildren(panel);
 });

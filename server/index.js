@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApi } from './api.js';
 import { matchingSiteTag, publishedSite, publishedTag, siteTag } from './db.js';
 import { openDatabase } from './sqlite.js';
-import { bytes, HttpError, securityHeaders, sendJson } from './http.js';
+import { bytes, HttpError, securityHeaders, sendJson, storefrontHtml } from './http.js';
 import { maxImageBytes, mediaName, uploadPath } from './media.js';
 import { createSiteEvents } from './site-events.js';
 
@@ -98,7 +98,7 @@ function serveFile(request, response, file, cache) {
 function serveStatic(request, response, url, staticRoot, mediaFolder) {
   if (!['GET', 'HEAD'].includes(request.method)) throw new HttpError(405, '此地址只支持读取。');
   if (url.pathname === '/' || url.pathname === '/index.html') {
-    const html = readFileSync(join(staticRoot, 'index.html'), 'utf8').replace('</head>', '    <meta name="club-backend" content="enabled" />\n  </head>');
+    const html = storefrontHtml(readFileSync(join(staticRoot, 'index.html'), 'utf8'));
     response.writeHead(200, { 'Content-Type': contentTypes['.html'], 'Cache-Control': 'no-cache' });
     response.end(request.method === 'HEAD' ? undefined : html);
     return;

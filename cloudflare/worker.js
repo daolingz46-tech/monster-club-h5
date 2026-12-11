@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import defaults from '../src/content/site.json';
 import { createApi } from '../server/api.js';
 import { initializeDatabase, matchingSiteTag, publishedSite, publishedTag, siteTag } from '../server/db.js';
-import { HttpError, securityHeaders } from '../server/http.js';
+import { HttpError, securityHeaders, storefrontHtml } from '../server/http.js';
 import { uploadPath } from '../server/media.js';
 import { durableMedia } from './media.js';
 import { durableRateLimiter, sqliteAdapter } from './storage.js';
@@ -112,8 +112,8 @@ export default {
       const index = await env.ASSETS.fetch(new Request(new URL('/index.html', url), { method: request.method }));
       if (!index.ok) return index;
       const liveOrigin = `${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}`;
-      const headers = { ...securityHeaders(liveOrigin), ...noCache, 'Content-Type': 'text/html; charset=utf-8' };
-      const html = request.method === 'HEAD' ? null : (await index.text()).replace('</head>', '  <meta name="club-backend" content="enabled" />\n  <meta name="club-live-updates" content="websocket" />\n</head>');
+      const headers = { ...securityHeaders(liveOrigin), 'Cache-Control': 'no-store, no-transform', 'Content-Type': 'text/html; charset=utf-8' };
+      const html = request.method === 'HEAD' ? null : storefrontHtml(await index.text(), 'websocket');
       return new Response(html, { headers });
     }
     return env.ASSETS.fetch(request);

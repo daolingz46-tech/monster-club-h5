@@ -1,4 +1,5 @@
 import { Compass, Crosshair, ScanLine, UsersRound } from '@lucide/vue';
+import referencePreviews from './content/reference-previews.json';
 
 export const artworkIcons = {
   team: UsersRound,
@@ -21,6 +22,17 @@ export function startingPrice(service) {
 export function assetUrl(path) {
   return path.startsWith('/media/') ? `${import.meta.env.BASE_URL}${path.slice(1)}` : path;
 }
+
+const referencePrefix = '/media/reference/';
+const compactImages = new Set(referencePreviews);
+
+export function compactAssetUrl(path) {
+  const name = path.startsWith(referencePrefix) ? path.slice(referencePrefix.length) : '';
+  if (compactImages.has(name)) return assetUrl(`${referencePrefix}compact-v1/${name}`);
+  return undefined;
+}
+
+export const previewAssetUrl = path => compactAssetUrl(path) ?? assetUrl(path);
 
 export function isAccentLight(color) {
   const channels = [1, 3, 5].map(start => {

@@ -34,9 +34,9 @@ export async function loadProjectContent() {
 }
 
 async function fetchPublishedContent() {
-  const headers = { Accept: 'application/json' };
-  if (publishedTag) headers['If-None-Match'] = publishedTag;
-  const response = await fetch('/api/site-config', { headers, cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  const initial = !publishedTag;
+  const options = initial ? {} : { headers: { 'If-None-Match': publishedTag }, cache: 'no-store' };
+  const response = await fetch('/api/site-config', { ...options, signal: AbortSignal.timeout(initial ? 16_000 : 8000) });
   if (response.status === 304) return;
   if (!response.ok) throw new Error('店铺内容暂时无法读取。');
   publishedContent = validateContent(await response.json());

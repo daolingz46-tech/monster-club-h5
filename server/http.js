@@ -17,6 +17,13 @@ export function securityHeaders(socketOrigin) {
   };
 }
 
+export function storefrontHtml(html, transport) {
+  const live = transport ? `<meta name="club-live-updates" content="${transport}" />` : '';
+  return html.replace('<head>', `<head>
+    <meta name="club-backend" content="enabled" />${live}
+    <link rel="preload" href="/api/site-config" as="fetch" crossorigin />`);
+}
+
 export function clientAddress(request, clientIpHeader) {
   const socketAddress = request.socket.remoteAddress ?? '';
   if (clientIpHeader && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(socketAddress)) {

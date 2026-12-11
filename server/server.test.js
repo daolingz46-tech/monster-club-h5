@@ -75,7 +75,9 @@ test('administrator saves a private draft, publishes it, and retains it after re
   const publicUser = browser();
   assert.equal((await publicUser('/api/admin/site')).status, 401);
   assert.equal((await publicUser('/api/admin/setup', { method: 'POST', body: {}, headers: { Origin: 'https://unrelated.example' } })).status, 403);
-  assert.match((await publicUser('/')).data.toString(), /club-backend/);
+  const html = (await publicUser('/')).data.toString();
+  assert.match(html, /club-backend/);
+  assert.match(html, /rel="preload" href="\/api\/site-config" as="fetch" crossorigin/);
   const { client, password } = await manager();
   assert.equal((await post(publicUser, '/api/admin/setup', { username: 'second', password })).status, 409);
 

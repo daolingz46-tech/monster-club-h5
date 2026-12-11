@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Volume2, X } from '@lucide/vue';
 import { content } from '../content/store.js';
-import { assetUrl } from '../shop.js';
+import { assetUrl, compactAssetUrl, previewAssetUrl } from '../shop.js';
 import { useCatalog } from '../useCatalog.js';
 import ReferenceSearch from '../components/ReferenceSearch.vue';
 import ReferenceCatalogFilters from '../components/ReferenceCatalogFilters.vue';
@@ -88,7 +88,10 @@ onUnmounted(() => clearInterval(timer));
     <template v-for="block in blocks" :key="block.id">
       <section v-if="block.id === 'hero' && slide && !keyword" class="reference-swiper" :style="{ '--banner-height': `${home.bannerHeight}px` }" aria-label="轮播图" @mouseenter="isPaused = true" @mouseleave="isPaused = false" @focusin="isPaused = true" @focusout="isPaused = false" @touchstart.passive="swipeStart = $event.touches[0].screenX" @touchend.passive="touchEnd">
         <button type="button" class="reference-banner-button" :aria-label="slide.buttonText || `查看${slide.title}`" @click="activateSlide">
-          <img v-if="slide.image" :src="assetUrl(slide.image)" :alt="slide.title" fetchpriority="high" />
+          <picture v-if="slide.image">
+            <source media="(max-width: 680px)" :srcset="compactAssetUrl(slide.image)" />
+            <img :src="assetUrl(slide.image)" :alt="slide.title" fetchpriority="high" />
+          </picture>
           <span v-else>{{ slide.title }}</span>
         </button>
         <div v-if="slides.length > 1" class="reference-swiper-dots">
@@ -101,13 +104,16 @@ onUnmounted(() => clearInterval(timer));
       </button>
 
       <button v-else-if="block.id === 'banner' && home.bannerImage && !keyword" type="button" class="reference-info-banner" aria-label="查看活动图片" @click="showImage(home.bannerImage)">
-        <img :src="assetUrl(home.bannerImage)" alt="俱乐部通栏图片" />
+        <picture>
+          <source media="(max-width: 680px)" :srcset="compactAssetUrl(home.bannerImage)" />
+          <img :src="assetUrl(home.bannerImage)" alt="俱乐部通栏图片" loading="lazy" decoding="async" />
+        </picture>
       </button>
 
       <div v-else-if="block.id === 'shortcuts' && shortcuts.length && !keyword" class="reference-shortcuts" :style="{ '--shortcut-columns': home.shortcutColumns }">
         <template v-for="shortcut in shortcuts" :key="shortcut.id">
           <component :is="shortcut.href ? 'a' : 'RouterLink'" :to="shortcut.href ? undefined : { name: shortcut.target }" :href="shortcut.href || undefined" :style="{ color: shortcut.color }">
-            <img v-if="shortcut.image" :src="assetUrl(shortcut.image)" alt="" />
+            <img v-if="shortcut.image" :src="previewAssetUrl(shortcut.image)" alt="" loading="lazy" decoding="async" />
             <span>{{ shortcut.title }}</span>
           </component>
         </template>
