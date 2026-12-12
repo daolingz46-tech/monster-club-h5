@@ -1,10 +1,11 @@
 <script setup>
-import { nextTick, onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref, shallowRef } from 'vue';
 import { ArrowUpRight, ClipboardList, CreditCard, ImageIcon, LogOut, MessageSquare, Package, PanelsTopLeft, Shield } from '@lucide/vue';
 import { api, backendEnabled } from '../backend.js';
-import ContentEditor from './ContentEditor.vue';
 import AdminOperations from './AdminOperations.vue';
 
+const ContentEditor = shallowRef();
+const editorError = ref(false);
 const session = ref(null);
 const tab = ref('orders');
 const editorSection = ref('home');
@@ -58,8 +59,19 @@ async function authenticate() {
 async function openEditor(section) {
   editorSection.value = section;
   tab.value = 'content';
+  if (!ContentEditor.value) {
+    editorError.value = false;
+    try {
+      const editor = await import('./ContentEditor.vue');
+      if (!session.value?.admin) return;
+      ContentEditor.value = editor.default;
+    } catch {
+      editorError.value = true;
+      return;
+    }
+  }
   await nextTick();
-  document.getElementById('editor-' + section)?.scrollIntoView({ block: 'start' });
+  if (tab.value === 'content') document.getElementById('editor-' + section)?.scrollIntoView({ block: 'start' });
 }
 
 async function logout() {
@@ -69,6 +81,7 @@ async function logout() {
   try {
     await api('/admin/logout', { method: 'POST' });
     session.value = { ...session.value, admin: null };
+    ContentEditor.value = undefined;
     notice.value = '';
   } catch (failure) { error.value = failure.message; }
   finally { busy.value = false; }
@@ -115,12 +128,16 @@ async function changePassword() {
 
     <template v-else>
       <nav class="admin-tabs" aria-label="后台功能">
-        <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="tab = item.id"><component :is="item.icon" :size="17" />{{ item.label }}</button>
+        <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="item.id === 'content' ? openEditor(editorSection) : tab = item.id"><component :is="item.icon" :size="17" />{{ item.label }}</button>
       </nav>
       <div v-if="tab === 'orders'" class="admin-quick-edits" aria-label="常用店铺设置">
         <button v-for="item in quickEdits" :key="item.id" type="button" class="button button-secondary" @click="openEditor(item.id)"><component :is="item.icon" :size="17" />{{ item.label }}</button>
       </div>
-      <ContentEditor v-show="tab === 'content'" managed :section="editorSection" @section-change="editorSection = $event" />
+      <component :is="ContentEditor" v-if="ContentEditor" v-show="tab === 'content'" managed :section="editorSection" @section-change="editorSection = $event" />
+      <div v-else-if="tab === 'content'" class="reading-panel" role="status">
+        <template v-if="editorError">编辑页面加载失败，请刷新后重试。<button class="button button-secondary" type="button" @click="$router.go(0)">刷新页面</button></template>
+        <template v-else>正在打开编辑页面…</template>
+      </div>
       <AdminOperations v-if="tab === 'orders' || tab === 'feedback'" :key="tab" :mode="tab" @payment-settings="openEditor('checkout')" />
       <form v-if="tab === 'security'" class="reading-panel admin-login" @submit.prevent="changePassword">
         <h2>修改管理员密码</h2>

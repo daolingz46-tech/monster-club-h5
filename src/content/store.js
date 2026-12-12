@@ -6,7 +6,8 @@ import { backendEnabled } from '../backend.js';
 const storageKey = 'club-storefront.preview.v1';
 let publishedContent;
 let publishedTag;
-let refreshQueue = Promise.resolve();
+let activeRequest;
+let queuedRefresh;
 
 function readPreview() {
   try {
@@ -22,9 +23,19 @@ export const content = shallowRef(savedPreview);
 export const hasLocalPreview = ref(Boolean(savedPreview));
 export const hasRemoteContent = ref(false);
 
-export async function loadProjectContent() {
+export async function loadProjectContent(showEntry) {
   if (backendEnabled) {
-    await refreshPublishedContent();
+    const snapshot = document.getElementById('club-startup');
+    const startup = snapshot && JSON.parse(snapshot.textContent);
+    const url = startup ? '/api/site-config?release=' + startup.release : '/api/site-config';
+    const loading = requestContent(url);
+    if (startup?.preview && showEntry(startup.preview)) {
+      content.value = startup.preview;
+      // The entry form stays usable during a slow download. Navigation retries on failure.
+      loading.catch(() => {});
+    } else {
+      await loading;
+    }
     return;
   }
   const response = await fetch(defaultsUrl, { headers: { Accept: 'application/json' } });
@@ -33,10 +44,10 @@ export async function loadProjectContent() {
   if (!hasLocalPreview.value) content.value = publishedContent;
 }
 
-async function fetchPublishedContent() {
+async function fetchPublishedContent(url) {
   const initial = !publishedTag;
   const options = initial ? {} : { headers: { 'If-None-Match': publishedTag }, cache: 'no-store' };
-  const response = await fetch('/api/site-config', { ...options, signal: AbortSignal.timeout(initial ? 16_000 : 8000) });
+  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(initial ? 16_000 : 8000) });
   if (response.status === 304) return;
   if (!response.ok) throw new Error('店铺内容暂时无法读取。');
   publishedContent = validateContent(await response.json());
@@ -45,10 +56,38 @@ async function fetchPublishedContent() {
   content.value = publishedContent;
 }
 
+async function readContent(url) {
+  if (url) {
+    try {
+      return await fetchPublishedContent(url);
+    } catch (error) {
+      if (navigator.onLine === false || error.name === 'TimeoutError') throw error;
+    }
+  }
+  return fetchPublishedContent('/api/site-config');
+}
+
+function requestContent(url) {
+  activeRequest = readContent(url).finally(() => { activeRequest = undefined; });
+  return activeRequest;
+}
+
+export function ensurePublishedContent() {
+  if (!backendEnabled || publishedContent) return Promise.resolve();
+  return activeRequest ?? requestContent();
+}
+
 export function refreshPublishedContent() {
   if (!backendEnabled) return Promise.resolve();
-  refreshQueue = refreshQueue.then(fetchPublishedContent, fetchPublishedContent);
-  return refreshQueue;
+  if (queuedRefresh) return queuedRefresh;
+  if (!activeRequest) return requestContent();
+  // One follow-up is enough for all releases arriving during the same download.
+  const next = () => {
+    queuedRefresh = undefined;
+    return requestContent();
+  };
+  queuedRefresh = activeRequest.then(next, next);
+  return queuedRefresh;
 }
 
 function watchReleases(receive) {
@@ -90,11 +129,14 @@ export function watchPublishedContent() {
     refreshPublishedContent().then(() => { needsRefresh = false; }, () => { needsRefresh = true; });
   };
   const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-  const source = watchReleases(tag => { if (tag !== publishedTag) refresh(); });
+  const source = watchReleases(async tag => {
+    if (!publishedContent && activeRequest) await activeRequest.catch(() => {});
+    if (tag !== publishedTag) refresh();
+  });
   document.addEventListener('visibilitychange', refreshVisible);
   window.addEventListener('online', refreshVisible);
   const timer = setInterval(() => {
-    if (needsRefresh || !source.connected()) refreshVisible();
+    if (!activeRequest && (needsRefresh || !source.connected() || !publishedContent)) refreshVisible();
   }, 5000);
 
   return () => {

@@ -3,7 +3,7 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 import App from './App.vue';
 import EntryView from './views/EntryView.vue';
 import HomeView from './views/HomeView.vue';
-import { content, loadProjectContent, loadRemoteContent, watchPublishedContent } from './content/store.js';
+import { content, ensurePublishedContent, loadProjectContent, loadRemoteContent, watchPublishedContent } from './content/store.js';
 import { entryAccepted } from './content/entry.js';
 import { backendEnabled } from './backend.js';
 import { loadAccount } from './account.js';
@@ -30,6 +30,12 @@ function originalCheckoutRoute(to) {
   return { name: 'checkout', params: { id: service.id }, query: { plan: plan.id } };
 }
 
+function originalMemberRoute(to) {
+  const id = to.query.id;
+  const member = typeof id === 'string' && content.value.members.find(item => item.id === id || item.id === `servant-${id}`);
+  return member ? { name: 'member', params: { id: member.id } } : { name: 'members' };
+}
+
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
@@ -39,16 +45,12 @@ const router = createRouter({
     { path: '/login', alias: '/pages/login/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: '登录', standalone: true } },
     { path: '/services', alias: '/pages/index/index2', name: 'services', component: () => import('./views/ServicesView.vue'), meta: { title: '分类' } },
     { path: '/services/:id', name: 'service', component: () => import('./views/ServiceView.vue'), meta: { title: '服务详情', focusPage: true } },
-    { path: '/pages/goods/goods', redirect: originalGoodsRoute },
+    { path: '/pages/goods/goods', beforeEnter: originalGoodsRoute, component: HomeView },
     { path: '/checkout/:id', name: 'checkout', component: () => import('./views/CheckoutView.vue'), meta: { title: '确认预订', focusPage: true } },
-    { path: '/pages/goods/payment', redirect: originalCheckoutRoute },
+    { path: '/pages/goods/payment', beforeEnter: originalCheckoutRoute, component: HomeView },
     { path: '/members', alias: '/pages/index/index3', name: 'members', component: () => import('./views/MembersView.vue'), meta: { title: '选人' } },
     { path: '/members/:id', name: 'member', component: () => import('./views/ReferenceMemberDetailView.vue'), meta: { title: '打手主页', focusPage: true } },
-    { path: '/subPages/user/homePage', redirect: to => {
-      const id = to.query.id;
-      const member = typeof id === 'string' && content.value.members.find(item => item.id === id || item.id === `servant-${id}`);
-      return member ? { name: 'member', params: { id: member.id } } : { name: 'members' };
-    } },
+    { path: '/subPages/user/homePage', beforeEnter: originalMemberRoute, component: HomeView },
     { path: '/messages', alias: '/pages/index/index4', name: 'messages', component: () => import('./views/MessagesView.vue'), meta: { title: '消息' } },
     { path: '/updates/:id?', name: 'updates', component: () => import('./views/UpdatesView.vue'), meta: { title: '俱乐部动态' } },
     { path: '/orders', name: 'orders', component: () => import('./views/OrdersView.vue'), meta: { title: '我的订单' } },
@@ -67,14 +69,21 @@ const router = createRouter({
   },
 });
 
-router.beforeEach(to => {
+router.beforeEach(async to => {
   if (to.name === 'editor' && backendEnabled) return { name: 'admin' };
-  if (to.meta.standalone || to.meta.beforeEntry || entryAccepted(content.value)) return true;
-  return { name: 'entry', query: to.name === 'home' ? {} : { next: to.fullPath }, replace: true };
+  if (to.name === 'entry') return true;
+  if (!to.meta.standalone && !to.meta.beforeEntry && !entryAccepted(content.value)) {
+    return { name: 'entry', query: to.name === 'home' ? {} : { next: to.fullPath }, replace: true };
+  }
+  await ensurePublishedContent();
+  return true;
 });
 
 async function start() {
-  await loadProjectContent();
+  await loadProjectContent(preview => {
+    const initial = router.resolve(window.location.hash.slice(1) || '/');
+    return initial.name === 'entry' || (initial.name === 'home' && !entryAccepted(preview));
+  });
   const app = createApp(App);
   app.use(router);
   await router.isReady();
@@ -88,7 +97,9 @@ start().catch(error => {
   const panel = document.createElement('div');
   panel.className = 'storefront-startup-panel';
   const status = document.createElement('p');
-  status.textContent = error.name === 'TimeoutError' ? '连接店铺超时，请重试。' : error.message;
+  if (error.name === 'TimeoutError') status.textContent = '连接店铺超时，请重试。';
+  else if (error.name === 'TypeError') status.textContent = '与店铺的连接中断，请检查网络后重试。';
+  else status.textContent = error.message;
   status.setAttribute('role', 'alert');
   const retry = document.createElement('button');
   retry.type = 'button';

@@ -15,7 +15,7 @@ const artIcon = computed(() => artworkIcons[props.category?.icon] ?? artworkIcon
 
 <template>
   <div class="service-art" :class="`tone-${service.tone}`" aria-hidden="true">
-    <img v-if="service.image && !photoFailed" :src="eager ? assetUrl(service.image) : previewAssetUrl(service.image)" alt="" :loading="eager ? 'eager' : 'lazy'" decoding="async" @error="photoFailed = true" />
+    <img v-if="service.image && !photoFailed" :src="eager ? assetUrl(service.image) : previewAssetUrl(service.image)" alt="" :loading="eager ? 'eager' : 'lazy'" :fetchpriority="eager ? 'auto' : 'low'" decoding="async" @error="photoFailed = true" />
     <component :is="artIcon" v-else class="service-art-mark" :size="52" :stroke-width="1.15" />
   </div>
 </template>

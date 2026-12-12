@@ -1,7 +1,7 @@
 const entryKey = 'club-storefront.entry.v1';
 let acceptedInPage = '';
 
-function entrySignature(config) {
+export function entrySignature(config) {
   const values = [config.club.name, config.entry.revision];
   if (config.entry.checks?.length) values.push(config.entry.checks.map(({ title, desc }) => [title, desc]));
   return JSON.stringify(values);

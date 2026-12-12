@@ -3,7 +3,8 @@ import { Readable } from 'node:stream';
 import defaults from '../src/content/site.json';
 import { createApi } from '../server/api.js';
 import { initializeDatabase, matchingSiteTag, publishedSite, publishedTag, siteTag } from '../server/db.js';
-import { HttpError, securityHeaders, storefrontHtml } from '../server/http.js';
+import { HttpError, securityHeaders } from '../server/http.js';
+import { entrySnapshot, storefrontStream } from './startup.js';
 import { uploadPath } from '../server/media.js';
 import { durableMedia } from './media.js';
 import { durableRateLimiter, sqliteAdapter } from './storage.js';
@@ -49,6 +50,7 @@ export class ClubStore extends DurableObject {
       limit: durableRateLimiter(this.db),
       uploadMedia: this.media.upload,
       onPublish: tag => {
+        this.startup = undefined;
         for (const socket of ctx.getWebSockets()) {
           if (socket.readyState !== WebSocket.OPEN) continue;
           try { socket.send(tag); } catch { socket.close(); }
@@ -56,6 +58,14 @@ export class ClubStore extends DurableObject {
       },
     });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  getStartup() {
+    if (!this.startup) {
+      const { published, release_version, published_at } = publishedSite(this.db);
+      this.startup = entrySnapshot(JSON.parse(published), siteTag(release_version, published_at));
+    }
+    return this.startup;
   }
 
   async fetch(request) {
@@ -71,8 +81,11 @@ export class ClubStore extends DurableObject {
         const tag = publishedTag(this.db);
         const headers = { ...noCache, ETag: tag, 'Content-Type': 'application/json; charset=utf-8' };
         if (matchingSiteTag(request.headers.get('If-None-Match'), tag)) return new Response(null, { status: 304, headers });
-        const published = publishedSite(this.db);
-        return new Response(published.published, { headers: { ...headers, ETag: siteTag(published.release_version, published.published_at) } });
+        // Only an exact release URL can be reused without revalidation.
+        if (url.search === '?release=' + tag.slice(1, -1)) {
+          headers['Cache-Control'] = 'public, max-age=86400, immutable';
+        }
+        return new Response(publishedSite(this.db).published, { headers });
       }
 
       if (request.method === 'GET' && url.pathname === '/api/site-events') {
@@ -95,8 +108,20 @@ export class ClubStore extends DurableObject {
   }
 }
 
+async function publicAsset(request, store, ctx) {
+  const cache = caches.default;
+  const key = new Request(request.url);
+  const hit = await cache.match(key).catch(() => undefined);
+  if (hit) return hit;
+  const response = await store.fetch(key);
+  if (response.status === 200 && response.headers.get('Cache-Control')?.includes('immutable')) {
+    ctx.waitUntil(cache.put(key, response.clone()).catch(() => {}));
+  }
+  return response;
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const local = localHosts.has(url.hostname);
     if (!local && url.hostname !== env.CLUB_PUBLIC_HOST) return new Response('店铺地址不存在。', { status: 404 });
@@ -105,15 +130,24 @@ export default {
       return Response.redirect(url, 308);
     }
     if (url.pathname.startsWith('/api/') || uploadPath.test(url.pathname)) {
-      return env.CLUB_STORE.getByName('storefront').fetch(request);
+      const store = env.CLUB_STORE.getByName('storefront');
+      const release = url.pathname === '/api/site-config' && /^\?release=site-\d+-\d+$/.test(url.search);
+      const image = uploadPath.test(url.pathname) && !url.search;
+      if ((release || image) && request.method === 'GET' && !request.headers.has('If-None-Match') && !request.headers.has('Range')) {
+        return publicAsset(request, store, ctx);
+      }
+      return store.fetch(request);
     }
     if (url.pathname === '/' || url.pathname === '/index.html') {
       if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+      const startup = request.method === 'GET'
+        ? env.CLUB_STORE.getByName('storefront').getStartup().catch(() => null)
+        : null;
       const index = await env.ASSETS.fetch(new Request(new URL('/index.html', url), { method: request.method }));
       if (!index.ok) return index;
       const liveOrigin = `${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}`;
       const headers = { ...securityHeaders(liveOrigin), 'Cache-Control': 'no-store, no-transform', 'Content-Type': 'text/html; charset=utf-8' };
-      const html = request.method === 'HEAD' ? null : storefrontHtml(await index.text(), 'websocket');
+      const html = request.method === 'HEAD' ? null : storefrontStream(await index.text(), startup);
       return new Response(html, { headers });
     }
     return env.ASSETS.fetch(request);

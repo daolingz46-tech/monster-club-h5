@@ -7,6 +7,32 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createStorefront } from './index.js';
 import { openDatabase } from './sqlite.js';
+import { entrySnapshot, storefrontStream } from '../cloudflare/startup.js';
+
+test('storefront streams assets before the release and limits inline content to the entry form', async () => {
+  const site = JSON.parse(readFileSync(new URL('../src/content/site.json', import.meta.url)));
+  site.entry.enabled = true;
+  site.club.name = '</script><div>测试 & "店铺"</div>';
+  site.entry.privacy.body = 'policy body';
+  site.checkout.paymentInstructions = 'payment details';
+  const snapshot = entrySnapshot(site, '"site-3-123"');
+  const template = '<html><head><script src="/app.js"></script></head><body></body></html>';
+  const startup = Promise.withResolvers();
+  const reader = storefrontStream(template, startup.promise).getReader();
+  const head = new TextDecoder().decode((await reader.read()).value);
+  assert.match(head, /app\.js/);
+  startup.resolve(snapshot);
+  const html = head + new TextDecoder().decode((await reader.read()).value);
+  assert.match(html, /href="\/api\/site-config\?release=site-3-123"/);
+  assert.doesNotMatch(html, /<div>测试|policy body|payment details|"services":/);
+  const embedded = JSON.parse(html.match(/id="club-startup">(.+?)<\/script>/)[1]);
+  assert.equal(embedded.preview.club.name, site.club.name);
+  site.entry.enabled = false;
+  assert.equal(entrySnapshot(site, '"site-4-124"').preview, null);
+  const fallback = await new Response(storefrontStream(template, Promise.resolve(null))).text();
+  assert.match(fallback, /href="\/api\/site-config"/);
+  assert.doesNotMatch(fallback, /club-startup/);
+});
 
 async function fixture(t) {
   const root = realpathSync(tmpdir());

@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Volume2, X } from '@lucide/vue';
 import { content } from '../content/store.js';
-import { assetUrl, compactAssetUrl, previewAssetUrl } from '../shop.js';
+import { assetUrl, compactAssetUrl, previewAssetUrl, storefrontChannel as channel } from '../shop.js';
 import { sortOptions, useCatalog } from '../useCatalog.js';
 import ReferenceSearch from '../components/ReferenceSearch.vue';
 import ReferenceCatalogFilters from '../components/ReferenceCatalogFilters.vue';
@@ -25,7 +25,6 @@ let lastSwipe = 0;
 
 const home = computed(() => content.value.home);
 const blocks = computed(() => home.value.sections.filter(block => block.visible));
-const channel = new URLSearchParams(window.location.search).get('channel') === 'wechat' || /MicroMessenger/i.test(navigator.userAgent) ? 'wechat' : 'h5';
 const slides = computed(() => home.value.slides.filter(item => item.showOn.includes(channel)));
 const shortcuts = computed(() => home.value.shortcuts.filter(item => item.showOn.includes(channel)));
 const slide = computed(() => slides.value[current.value]);

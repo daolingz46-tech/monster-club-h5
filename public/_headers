@@ -3,3 +3,9 @@
 
 /media/reference/compact-v1/*
   Cache-Control: public, max-age=31536000, immutable
+
+/media/club-original-logo.png
+  Cache-Control: public, max-age=86400
+
+/media/reference/nav-*.png
+  Cache-Control: public, max-age=86400

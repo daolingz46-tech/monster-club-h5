@@ -8,7 +8,7 @@ import { backendEnabled, isConnectionFailure } from '../backend.js';
 import { account } from '../account.js';
 import { memberCanServe } from '../commerce.js';
 import { orderStatusLabel, shortOrderNumber } from '../order-display.js';
-import { assetUrl, formatPrice } from '../shop.js';
+import { previewAssetUrl, formatPrice } from '../shop.js';
 import EmptyState from '../components/EmptyState.vue';
 import EntryTopBar from '../components/EntryTopBar.vue';
 
@@ -155,7 +155,7 @@ function returnToService() {
       <form class="checkout-grid" novalidate @submit.prevent="submitOrder">
         <fieldset class="checkout-fields" :disabled="saving">
           <section class="reading-panel checkout-selection">
-            <img v-if="reference && service.image" class="reference-cart-image" :src="assetUrl(service.image)" alt="" />
+            <img v-if="reference && service.image" class="reference-cart-image" :src="previewAssetUrl(service.image)" alt="" />
             <div class="checkout-selection-copy"><h2>{{ service.title }}</h2><p v-if="!reference || plan.name !== service.title">{{ plan.name }}<template v-if="plan.duration"> · {{ plan.duration }}</template></p><span v-if="reference" class="reference-cart-price">￥{{ (plan.priceCents / 100).toFixed(2) }}</span></div>
             <div class="quantity-control" aria-label="预订数量">
               <button type="button" class="icon-button" aria-label="减少数量" :disabled="quantity === 1" @click="quantity--"><Minus :size="17" /></button>

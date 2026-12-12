@@ -25,6 +25,7 @@ export function assetUrl(path) {
 
 const referencePrefix = '/media/reference/';
 const compactImages = new Set(referencePreviews);
+export const storefrontChannel = new URLSearchParams(window.location.search).get('channel') === 'wechat' || /MicroMessenger/i.test(navigator.userAgent) ? 'wechat' : 'h5';
 
 export function compactAssetUrl(path) {
   const name = path.startsWith(referencePrefix) ? path.slice(referencePrefix.length) : '';

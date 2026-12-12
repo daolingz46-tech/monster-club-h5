@@ -17,11 +17,12 @@ export function securityHeaders(socketOrigin) {
   };
 }
 
-export function storefrontHtml(html, transport) {
+export function storefrontHtml(html, transport, preload = true) {
   const live = transport ? `<meta name="club-live-updates" content="${transport}" />` : '';
+  const hint = preload ? '<link rel="preload" href="/api/site-config" as="fetch" crossorigin />' : '';
   return html.replace('<head>', `<head>
     <meta name="club-backend" content="enabled" />${live}
-    <link rel="preload" href="/api/site-config" as="fetch" crossorigin />`);
+    ${hint}`);
 }
 
 export function clientAddress(request, clientIpHeader) {
